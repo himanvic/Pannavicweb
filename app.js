@@ -2119,7 +2119,10 @@ primaryDropZone?.addEventListener("drop", e => {
 // Window-wide Drag & Drop (works from Home Hub or any Studio tool even after a file is open)
 const globalDropOverlay = document.getElementById("globalDropOverlay");
 let globalDragDepth = 0;
-const hasDraggedFiles = e => Array.from(e.dataTransfer?.types || []).includes("Files");
+let isInternalPageDrag = false;
+window.addEventListener("dragstart", () => { isInternalPageDrag = true; });
+window.addEventListener("dragend", () => { isInternalPageDrag = false; globalDragDepth = 0; if (globalDropOverlay) globalDropOverlay.hidden = true; });
+const hasDraggedFiles = e => !isInternalPageDrag && Array.from(e.dataTransfer?.types || []).includes("Files");
 
 window.addEventListener("dragenter", e => {
   if (!hasDraggedFiles(e)) return;
