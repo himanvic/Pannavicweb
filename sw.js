@@ -1,4 +1,4 @@
-const CACHE_NAME = "pannavicweb-offline-v16";
+const CACHE_NAME = "pannavicweb-offline-v17";
 const CORE_SHELL = [
   "./",
   "./index.html",

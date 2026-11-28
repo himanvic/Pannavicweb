@@ -2868,7 +2868,7 @@ async function renderIntegrity() {
   if (isPdf && !isAlreadyLockedPdf) {
     try {
       await ensurePdfLib();
-      const doc = await PDFDocument.load(f.bytes, { ignoreEncryption: true });
+      const doc = await PDFDocument.load(f.bytes, { ignoreEncryption: true, updateMetadata: false });
       metaHtml = `
         <div class="stat-card" style="margin-top:12px;">
           <div class="stat-row"><span>PDF Title</span><strong>${escapeHtml(doc.getTitle() || "(empty)")}</strong></div>
@@ -2962,12 +2962,13 @@ async function renderIntegrity() {
   document.getElementById("scrubMetaBtn")?.addEventListener("click", async () => {
     if (isPdf) {
       await ensurePdfLib();
-      const doc = await PDFDocument.load(f.bytes);
-      doc.setTitle(""); doc.setAuthor(""); doc.setSubject("");
-      doc.setCreator(""); doc.setProducer(""); doc.setKeywords([]);
+      const doc = await PDFDocument.load(f.bytes, { ignoreEncryption: true, updateMetadata: false });
+      delete doc.context.trailerInfo.Info;
+      try { doc.catalog.delete(PDFName.of("Metadata")); } catch {}
       const clean = await doc.save();
-      triggerDownload(clean, f.name.replace(/\.pdf$/i, "") + "_clean.pdf");
-      setStatus("Stripped all PDF metadata tags.");
+      const baseClean = f.name.replace(/\.pdf$/i, "").replace(/(_clean)+$/i, "");
+      triggerDownload(clean, `${baseClean}_clean.pdf`);
+      setStatus("Stripped all PDF metadata tags (zero Producer/Author leaks).");
     } else if (isImg) {
       const img = document.createElement("img");
       const scrubUrl = trackBlobUrl(URL.createObjectURL(new Blob([f.bytes], { type: f.type })));
