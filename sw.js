@@ -1,22 +1,33 @@
-const CACHE_NAME = "pannavicweb-offline-v17";
-const CORE_SHELL = [
+const CACHE_NAME = "pannavicweb-offline-v18";
+const PRECACHE_ASSETS = [
   "./",
-  "./index.html",
   "./styles.css",
   "./app.js",
   "./favicon.svg",
-  "./manifest.webmanifest"
-];
-const OFFLINE_ENGINES = [
+  "./manifest.webmanifest",
   "./vendor/pdf-lib.min.js",
   "./vendor/pdf.min.mjs",
   "./vendor/pdf.worker.min.mjs",
   "./vendor/pannavic_wasm.js"
 ];
 
+function cleanResponse(resp) {
+  if (!resp || !resp.redirected) return resp;
+  return new Response(resp.body, {
+    status: resp.status,
+    statusText: resp.statusText,
+    headers: resp.headers
+  });
+}
+
 self.addEventListener("install", event => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then(cache => cache.addAll(CORE_SHELL)).then(() => self.skipWaiting())
+    caches.open(CACHE_NAME).then(cache =>
+      Promise.all(PRECACHE_ASSETS.map(async asset => {
+        const res = await fetch(new Request(asset, { cache: "reload" }));
+        if (res && res.ok) await cache.put(asset, cleanResponse(res));
+      }))
+    ).then(() => self.skipWaiting())
   );
 });
 
@@ -25,15 +36,6 @@ self.addEventListener("activate", event => {
     caches.keys()
       .then(keys => Promise.all(keys.filter(k => k !== CACHE_NAME).map(k => caches.delete(k))))
       .then(() => self.clients.claim())
-      .then(() => {
-        // Warm offline PDF/WASM engines quietly AFTER UI paint & activation (zero reload block)
-        caches.open(CACHE_NAME).then(async cache => {
-          for (const asset of OFFLINE_ENGINES) {
-            const hit = await cache.match(asset, { ignoreSearch: true });
-            if (!hit) await cache.add(asset).catch(() => {});
-          }
-        }).catch(() => {});
-      })
   );
 });
 
@@ -42,16 +44,35 @@ self.addEventListener("fetch", event => {
   const reqUrl = new URL(event.request.url);
   if (reqUrl.origin !== self.location.origin) return;
 
+  if (event.request.mode === "navigate") {
+    event.respondWith(
+      caches.match("./", { ignoreSearch: true, ignoreVary: true }).then(cached => {
+        if (cached) return cleanResponse(cached);
+        return fetch(event.request).then(res => {
+          const clean = cleanResponse(res);
+          if (clean && clean.status === 200) {
+            const copy = clean.clone();
+            caches.open(CACHE_NAME).then(c => c.put("./", copy));
+          }
+          return clean;
+        });
+      })
+    );
+    return;
+  }
+
   event.respondWith(
-    caches.match(event.request, { ignoreSearch: true }).then(cached => {
-      if (cached) return cached;
+    caches.match(event.request, { ignoreSearch: true, ignoreVary: true }).then(cached => {
+      if (cached) return cleanResponse(cached);
       return fetch(event.request).then(response => {
         if (response && response.status === 200 && response.type === "basic") {
-          const clone = response.clone();
+          const clean = cleanResponse(response);
+          const clone = clean.clone();
           caches.open(CACHE_NAME).then(cache => cache.put(event.request, clone));
+          return clean;
         }
         return response;
-      }).catch(() => caches.match("./index.html"));
+      }).catch(() => caches.match("./"));
     })
   );
 });
