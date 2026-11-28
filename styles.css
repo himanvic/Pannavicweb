@@ -523,6 +523,8 @@ button, input, select { font: inherit; }
 .inspector-card {
   position: sticky;
   top: 78px;
+  min-width: 0;
+  overflow: hidden;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 22px;
@@ -580,9 +582,11 @@ button, input, select { font: inherit; }
   font-weight: 700; font-size: 13.5px; cursor: pointer;
 }
 
-.stat-card { background: var(--surface-alt); border-radius: 14px; padding: 12px; font-size: 12.5px; display: grid; gap: 6px; }
-.stat-row { display: flex; justify-content: space-between; gap: 8px; }
-.status-msg { font-size: 12.5px; color: var(--primary); font-weight: 600; min-height: 18px; }
+.stat-card { background: var(--surface-alt); border-radius: 14px; padding: 12px; font-size: 12.5px; display: grid; gap: 6px; min-width: 0; }
+.stat-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; min-width: 0; }
+.stat-row span { flex-shrink: 0; color: var(--muted); }
+.stat-row strong { min-width: 0; text-align: right; overflow-wrap: anywhere; word-break: break-word; }
+.status-msg { font-size: 12.5px; color: var(--primary); font-weight: 600; min-height: 18px; overflow-wrap: anywhere; word-break: break-word; }
 
 /* Interactive Reader Canvas + Direct Cursor Markup */
 .reader-toolbar {
