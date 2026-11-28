@@ -48,6 +48,26 @@
 html {
   scroll-behavior: smooth;
   height: 100%;
+  accent-color: var(--primary);
+  caret-color: var(--primary);
+}
+
+::selection {
+  background: rgba(0, 122, 255, 0.18);
+  color: #0f172a;
+}
+::-moz-selection {
+  background: rgba(0, 122, 255, 0.18);
+  color: #0f172a;
+}
+
+[data-theme="dark"] ::selection {
+  background: rgba(59, 150, 255, 0.32);
+  color: #f8fafc;
+}
+[data-theme="dark"] ::-moz-selection {
+  background: rgba(59, 150, 255, 0.32);
+  color: #f8fafc;
 }
 
 body {
