@@ -305,6 +305,29 @@
     </div>
   </footer>
 
+  <div class="global-drop-overlay" id="globalDropOverlay" hidden aria-hidden="true">
+    <div class="global-drop-box">
+      <strong>Drop Document to Open Offline</strong>
+      <span>Supports PDF, Word (.docx), PowerPoint (.pptx), Excel (.xlsx), CSV &amp; Photos</span>
+    </div>
+  </div>
+
+  <div class="pw-modal-backdrop" id="pdfPwModal" role="dialog" aria-modal="true" aria-labelledby="pwModalTitle" hidden>
+    <div class="pw-modal-card">
+      <h3 id="pwModalTitle">Password-Protected PDF</h3>
+      <p id="pwModalFile" class="pw-modal-sub"></p>
+      <div class="pw-input-row">
+        <input id="pwModalInput" type="password" placeholder="Enter PDF password..." autocomplete="current-password" />
+        <button class="chip-btn" id="pwModalToggle" type="button">Show</button>
+      </div>
+      <div id="pwModalErr" class="pw-modal-err" hidden></div>
+      <div class="pw-modal-actions">
+        <button class="btn-secondary" id="pwModalCancel" type="button">Cancel</button>
+        <button class="btn-primary" id="pwModalUnlock" type="button">Unlock &amp; Open</button>
+      </div>
+    </div>
+  </div>
+
   <script type="module" src="app.js"></script>
 </body>
 </html>
