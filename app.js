@@ -3252,34 +3252,111 @@ function renderOrganize() {
   inspectorBody.innerHTML = `
     <div class="stat-card" style="margin-bottom:12px;">
       <div class="stat-row"><span>Total Pages Queued</span><strong>${state.orgPages.length}</strong></div>
+      <div class="stat-row"><span>Reorder</span><strong>Drag, Arrows, or Click #</strong></div>
     </div>
     <button class="btn-primary" id="exportMergedBtn" type="button" ${state.orgPages.length ? "" : "disabled"}>Build &amp; Download PDF</button>
+    ${state.orgPages.length > 1 ? `<button class="btn-secondary" id="reversePagesBtn" type="button" style="width:100%;margin-top:8px;">Reverse Page Order</button>` : ""}
   `;
 
   if (!state.orgPages.length) {
-    workspaceStage.innerHTML = `<p style="margin:0;color:var(--muted);">Drop multiple PDFs or images together above. Rotate, move, or remove individual pages before merging.</p>`;
+    workspaceStage.innerHTML = `<p style="margin:0;color:var(--muted);">Drop multiple PDFs or images together above. Drag cards, click a page number, rotate, or remove pages before merging.</p>`;
     return;
   }
 
   workspaceStage.innerHTML = `
-    <div class="page-grid">
+    <div class="page-grid" id="orgPageGrid">
       ${state.orgPages.map((pg, idx) => `
-        <div class="page-card">
-          <img src="${pg.thumbUrl}" style="transform:rotate(${pg.rotate}deg);" alt="${escapeHtml(pg.label)}" />
+        <div class="page-card" draggable="true" data-card-idx="${idx}" title="Drag to reorder or click #${idx + 1} to jump">
+          <button class="page-pos-badge" type="button" data-pos-idx="${idx}" title="Click to change page position">#${idx + 1}</button>
+          <img src="${pg.thumbUrl}" draggable="false" style="transform:rotate(${pg.rotate}deg);" alt="${escapeHtml(pg.label)}" />
           <span style="font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;">${escapeHtml(pg.label)}</span>
           <div class="page-card-actions">
-            <button class="mini-btn" data-act="left" data-idx="${idx}" type="button" title="Move Left">&larr;</button>
-            <button class="mini-btn" data-act="rot" data-idx="${idx}" type="button" title="Rotate 90">&olarr;</button>
-            <button class="mini-btn" data-act="right" data-idx="${idx}" type="button" title="Move Right">&rarr;</button>
-            <button class="mini-btn danger" data-act="del" data-idx="${idx}" type="button" title="Delete">&times;</button>
+            <button class="mini-btn" data-act="left" data-idx="${idx}" type="button" title="Move Earlier">&larr;</button>
+            <button class="mini-btn" data-act="rot" data-idx="${idx}" type="button" title="Rotate 90&deg;">&olarr;</button>
+            <button class="mini-btn" data-act="right" data-idx="${idx}" type="button" title="Move Later">&rarr;</button>
+            <button class="mini-btn danger" data-act="del" data-idx="${idx}" type="button" title="Remove Page">&times;</button>
           </div>
         </div>
       `).join("")}
     </div>
   `;
 
+  const movePage = (from, to) => {
+    if (from === to || from < 0 || to < 0 || from >= state.orgPages.length || to >= state.orgPages.length) return;
+    const [item] = state.orgPages.splice(from, 1);
+    state.orgPages.splice(to, 0, item);
+    renderOrganize();
+  };
+
+  // Drag & drop reordering across the grid (up, down, left, right)
+  let dragFromIdx = -1;
+  workspaceStage.querySelectorAll(".page-card").forEach(card => {
+    card.addEventListener("dragstart", e => {
+      dragFromIdx = Number(card.dataset.cardIdx);
+      card.classList.add("is-dragging");
+      if (e.dataTransfer) {
+        e.dataTransfer.effectAllowed = "move";
+        e.dataTransfer.setData("text/plain", String(dragFromIdx));
+      }
+    });
+    card.addEventListener("dragend", () => {
+      dragFromIdx = -1;
+      workspaceStage.querySelectorAll(".page-card").forEach(c => c.classList.remove("is-dragging", "drag-target"));
+    });
+    card.addEventListener("dragover", e => {
+      if (dragFromIdx < 0) return;
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
+      if (Number(card.dataset.cardIdx) !== dragFromIdx) card.classList.add("drag-target");
+    });
+    card.addEventListener("dragleave", () => card.classList.remove("drag-target"));
+    card.addEventListener("drop", e => {
+      if (dragFromIdx < 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const toIdx = Number(card.dataset.cardIdx);
+      const fromIdx = dragFromIdx;
+      dragFromIdx = -1;
+      movePage(fromIdx, toIdx);
+    });
+  });
+
+  // Click top-left #N badge to type a new position number directly
+  workspaceStage.querySelectorAll(".page-pos-badge").forEach(badge => {
+    badge.addEventListener("click", e => {
+      e.stopPropagation();
+      const fromIdx = Number(badge.dataset.posIdx);
+      const input = document.createElement("input");
+      input.type = "number";
+      input.min = "1";
+      input.max = String(state.orgPages.length);
+      input.value = String(fromIdx + 1);
+      input.className = "page-pos-input";
+      badge.replaceWith(input);
+      input.focus();
+      input.select();
+
+      let done = false;
+      const commit = apply => {
+        if (done) return;
+        done = true;
+        if (apply) {
+          const target = Math.max(1, Math.min(state.orgPages.length, parseInt(input.value, 10) || (fromIdx + 1))) - 1;
+          if (target !== fromIdx) { movePage(fromIdx, target); return; }
+        }
+        renderOrganize();
+      };
+      input.addEventListener("keydown", ev => {
+        if (ev.key === "Enter") { ev.preventDefault(); commit(true); }
+        else if (ev.key === "Escape") { ev.preventDefault(); commit(false); }
+      });
+      input.addEventListener("blur", () => commit(true));
+    });
+  });
+
   workspaceStage.querySelectorAll("[data-act]").forEach(b => {
-    b.addEventListener("click", () => {
+    b.addEventListener("click", e => {
+      e.stopPropagation();
       const i = Number(b.dataset.idx);
       const act = b.dataset.act;
       if (act === "rot") state.orgPages[i].rotate = (state.orgPages[i].rotate + 90) % 360;
@@ -3288,6 +3365,11 @@ function renderOrganize() {
       else if (act === "right" && i < state.orgPages.length - 1) [state.orgPages[i + 1], state.orgPages[i]] = [state.orgPages[i], state.orgPages[i + 1]];
       renderOrganize();
     });
+  });
+
+  document.getElementById("reversePagesBtn")?.addEventListener("click", () => {
+    state.orgPages.reverse();
+    renderOrganize();
   });
 
   document.getElementById("exportMergedBtn")?.addEventListener("click", async () => {
