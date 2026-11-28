@@ -2259,6 +2259,8 @@ async function renderCurrentTool() {
   if (inspectorPanel) inspectorPanel.hidden = !hasLoaded;
   if (clearSessionBtn) clearSessionBtn.hidden = !(state.files.length > 0 || state.orgPages.length > 0 || state.idFront || state.idBack || state.compareA || state.compareB);
   if (changeFileChip) changeFileChip.hidden = isSlotTool || !hasLoaded;
+  const sampleBtn = document.getElementById("loadSampleBtn");
+  if (sampleBtn) sampleBtn.hidden = state.tool === "organize";
 
   if (isSlotTool) {
     primaryDropZone.hidden = true;
@@ -3031,13 +3033,13 @@ function renderIdCard() {
       <label class="id-slot" for="idFrontInput">
         <input class="hidden-input" id="idFrontInput" type="file" accept="image/*" />
         <strong>1. Front of ID Card</strong>
-        <span style="font-size:12px;color:var(--muted);">Tap to upload or snap photo</span>
+        <span style="font-size:12px;color:var(--muted);">Drag &amp; drop image or tap to upload</span>
         ${state.idFront ? `<img src="${state.idFront.url}" alt="ID Front" />` : ""}
       </label>
       <label class="id-slot" for="idBackInput">
         <input class="hidden-input" id="idBackInput" type="file" accept="image/*" />
         <strong>2. Back of ID Card</strong>
-        <span style="font-size:12px;color:var(--muted);">Tap to upload or snap photo</span>
+        <span style="font-size:12px;color:var(--muted);">Drag &amp; drop image or tap to upload</span>
         ${state.idBack ? `<img src="${state.idBack.url}" alt="ID Back" />` : ""}
       </label>
     </div>
@@ -3479,12 +3481,12 @@ async function renderCompare() {
       <label class="id-slot" for="cmpInputA">
         <input class="hidden-input" id="cmpInputA" type="file" accept=".pdf" />
         <strong>Document A (Original)</strong>
-        <span style="font-size:12px;color:var(--muted);">${state.compareA ? escapeHtml(state.compareA.name) : "Tap to choose PDF A"}</span>
+        <span style="font-size:12px;color:var(--muted);">${state.compareA ? escapeHtml(state.compareA.name) : "Drag &amp; drop or tap to choose PDF A"}</span>
       </label>
       <label class="id-slot" for="cmpInputB">
         <input class="hidden-input" id="cmpInputB" type="file" accept=".pdf" />
         <strong>Document B (Revised)</strong>
-        <span style="font-size:12px;color:var(--muted);">${state.compareB ? escapeHtml(state.compareB.name) : "Tap to choose PDF B"}</span>
+        <span style="font-size:12px;color:var(--muted);">${state.compareB ? escapeHtml(state.compareB.name) : "Drag &amp; drop or tap to choose PDF B"}</span>
       </label>
     </div>
     <div class="split-grid" id="compareViews"></div>
