@@ -347,7 +347,10 @@ function assertSafeDocumentBytes(bytes, fileName = "") {
   if (lower.endsWith(".pdf") && !headText.includes("%PDF-")) {
     throw new Error(`"${fileName}" does not have a valid %PDF- header.`);
   }
-  if (/\.(docx|pptx|xlsx)$/i.test(lower) && !(b0 === 0x50 && b1 === 0x4b)) {
+  if (/\.(docx|pptx|xlsx|xlsm)$/i.test(lower) && !(b0 === 0x50 && b1 === 0x4b)) {
+    if (b0 === 0xd0 && b1 === 0xcf && b2 === 0x11 && b3 === 0xe0) {
+      throw new Error(`"${fileName}" appears to be password-encrypted or legacy binary Office format, which cannot be opened in-browser.`);
+    }
     throw new Error(`"${fileName}" is not a valid ZIP/OpenXML container.`);
   }
   if (lower.endsWith(".svg")) {
@@ -1281,39 +1284,84 @@ function buildDocxHtml(archive) {
   return parts.join("") || "<p>Empty Word document.</p>";
 }
 
+function colLettersToIdx(ref) {
+  const m = String(ref || "").match(/^([A-Za-z]+)/);
+  if (!m) return -1;
+  let idx = 0;
+  for (const ch of m[1].toUpperCase()) {
+    idx = idx * 26 + (ch.charCodeAt(0) - 64);
+  }
+  return idx - 1;
+}
+
+function getXmlByLocalName(root, tag) {
+  if (!root) return [];
+  const ns = root.getElementsByTagNameNS ? Array.from(root.getElementsByTagNameNS("*", tag)) : [];
+  return ns.length ? ns : Array.from(root.getElementsByTagName(tag));
+}
+
+function findArchiveXml(archive, targetPath) {
+  if (!archive?.xml) return null;
+  if (archive.xml[targetPath]) return archive.xml[targetPath];
+  const norm = targetPath.replace(/\\/g, "/").toLowerCase();
+  const key = Object.keys(archive.xml).find(k => k.replace(/\\/g, "/").toLowerCase() === norm);
+  return key ? archive.xml[key] : null;
+}
+
 function parseXlsxSheets(archive) {
   const sharedStrings = [];
-  if (archive.xml["xl/sharedStrings.xml"]) {
-    const sDoc = safeParseXml(archive.xml["xl/sharedStrings.xml"]);
+  const ssXml = findArchiveXml(archive, "xl/sharedStrings.xml");
+  if (ssXml) {
+    const sDoc = safeParseXml(ssXml);
     if (sDoc) {
-      for (const si of sDoc.getElementsByTagName("si")) {
-        sharedStrings.push(Array.from(si.getElementsByTagName("t")).map(t => t.textContent || "").join(""));
+      for (const si of getXmlByLocalName(sDoc, "si")) {
+        sharedStrings.push(getXmlByLocalName(si, "t").map(t => t.textContent || "").join(""));
       }
     }
   }
   const sheetNames = [];
-  if (archive.xml["xl/workbook.xml"]) {
-    const wb = safeParseXml(archive.xml["xl/workbook.xml"]);
+  const wbXml = findArchiveXml(archive, "xl/workbook.xml");
+  if (wbXml) {
+    const wb = safeParseXml(wbXml);
     if (wb) {
-      for (const sh of wb.getElementsByTagName("sheet")) {
+      for (const sh of getXmlByLocalName(wb, "sheet")) {
         sheetNames.push(sh.getAttribute("name") || "Sheet");
       }
     }
   }
   const sheetKeys = Object.keys(archive.xml)
-    .filter(k => /^xl\/worksheets\/sheet\d+\.xml$/i.test(k))
-    .sort((a, b) => Number(a.match(/\d+/)[0]) - Number(b.match(/\d+/)[0]));
+    .filter(k => /^xl\/worksheets\/[^/]+\.xml$/i.test(k.replace(/\\/g, "/")))
+    .sort((a, b) => {
+      const na = a.match(/(\d+)/);
+      const nb = b.match(/(\d+)/);
+      return (na ? Number(na[1]) : 0) - (nb ? Number(nb[1]) : 0);
+    });
 
   return sheetKeys.map((key, idx) => {
     const doc = safeParseXml(archive.xml[key]);
-    const rows = doc ? Array.from(doc.getElementsByTagName("row")).slice(0, 400).map(rEl =>
-      Array.from(rEl.getElementsByTagName("c")).map(c => {
+    const rows = doc ? getXmlByLocalName(doc, "row").slice(0, 400).map(rEl => {
+      const cells = [];
+      for (const c of getXmlByLocalName(rEl, "c")) {
         const type = c.getAttribute("t");
-        if (type === "inlineStr") return Array.from(c.getElementsByTagName("t")).map(t => t.textContent || "").join("");
-        const v = c.getElementsByTagName("v")[0]?.textContent || "";
-        return type === "s" ? (sharedStrings[Number(v)] ?? v) : v;
-      })
-    ) : [];
+        let val = "";
+        if (type === "inlineStr") {
+          val = getXmlByLocalName(c, "t").map(t => t.textContent || "").join("");
+        } else {
+          const v = getXmlByLocalName(c, "v")[0]?.textContent || "";
+          if (type === "s") val = sharedStrings[Number(v)] ?? v;
+          else if (type === "b") val = v === "1" ? "TRUE" : v === "0" ? "FALSE" : v;
+          else val = v;
+        }
+        const colIdx = colLettersToIdx(c.getAttribute("r"));
+        if (colIdx >= 0 && colIdx < 200) {
+          while (cells.length < colIdx) cells.push("");
+          cells[colIdx] = val;
+        } else {
+          cells.push(val);
+        }
+      }
+      return cells;
+    }) : [];
     return { name: sheetNames[idx] || `Sheet ${idx + 1}`, rows };
   });
 }
@@ -1478,7 +1526,7 @@ async function convertOfficeFileToPdf(f) {
     return await outDoc.save();
   }
 
-  if (lower.endsWith(".xlsx")) {
+  if (lower.endsWith(".xlsx") || lower.endsWith(".xlsm")) {
     const archive = await extractZipArchive(f.bytes);
     const sheets = parseXlsxSheets(archive);
     let page = outDoc.addPage([595, 842]);
@@ -1518,7 +1566,7 @@ const TOOL_META = {
   reader: {
     title: "Interactive Document Reader",
     insTitle: "Reader & Cursor Mode",
-    accept: ".pdf,image/*,.docx,.pptx,.xlsx,.txt,.md,.csv,.json,.log",
+    accept: ".pdf,image/*,.docx,.pptx,.xlsx,.xlsm,.xls,.txt,.md,.csv,.json,.log",
     multiple: false,
     dropTitle: "Drop a PDF, Word (.docx), PowerPoint (.pptx), Excel (.xlsx), CSV, Text, or Photo",
     dropSub: "Pan, zoom, mark PDFs, or inspect Office files offline."
@@ -1526,7 +1574,7 @@ const TOOL_META = {
   convert: {
     title: "Office & Format to PDF",
     insTitle: "Convert & Export",
-    accept: ".pdf,image/*,.docx,.pptx,.xlsx,.txt,.md,.csv,.log,.json",
+    accept: ".pdf,image/*,.docx,.pptx,.xlsx,.xlsm,.xls,.txt,.md,.csv,.log,.json",
     multiple: true,
     dropTitle: "Drop Word (.docx), PowerPoint (.pptx), Excel (.xlsx / .csv), Photos, or PDF",
     dropSub: "Convert Office files & photos directly to PDF — or export PDF pages as JPG/PNG."
@@ -1855,11 +1903,12 @@ async function renderReader() {
   const isPdf = f && (f.type === "application/pdf" || lower.endsWith(".pdf"));
   const isDocx = f && lower.endsWith(".docx");
   const isPptx = f && lower.endsWith(".pptx");
-  const isXlsx = f && lower.endsWith(".xlsx");
+  const isXlsx = f && (lower.endsWith(".xlsx") || lower.endsWith(".xlsm"));
+  const isLegacyXls = f && lower.endsWith(".xls");
   const isImg = f && f.type.startsWith("image/");
   const isCsv = f && lower.endsWith(".csv");
   const isJson = f && lower.endsWith(".json");
-  const isTextLike = f && !isPdf && !isDocx && !isPptx && !isXlsx && !isImg;
+  const isTextLike = f && !isPdf && !isDocx && !isPptx && !isXlsx && !isLegacyXls && !isImg;
 
   state.readerCursorMode = state.readerCursorMode || "pan";
   state.readerStrokes = state.readerStrokes || {};
@@ -2197,6 +2246,11 @@ async function renderReader() {
     return;
   }
 
+  if (isLegacyXls) {
+    workspaceStage.innerHTML = `<p style="color:var(--red);">Legacy binary <code>.xls</code> (Excel 97–2003) files cannot be decoded directly in-browser. Please save/export as <strong>.xlsx</strong> or <strong>.csv</strong> to open and convert offline.</p>`;
+    return;
+  }
+
   if (isXlsx) {
     document.getElementById("readerOfficeToPdfBtn")?.addEventListener("click", async () => {
       setStatus(`Converting ${f.name} to PDF locally...`);
@@ -2216,8 +2270,9 @@ async function renderReader() {
             </table>
           </div>
         </div>`).join("") || "<p>No worksheet data found.</p>";
-    } catch {
-      workspaceStage.innerHTML = `<p style="color:var(--red);">Unable to decode this .xlsx workbook cleanly in-browser.</p>`;
+    } catch (err) {
+      console.error("XLSX decode error:", err);
+      workspaceStage.innerHTML = `<p style="color:var(--red);">Unable to decode this .xlsx workbook cleanly in-browser (${escapeHtml(err?.message || "Invalid workbook")}).</p>`;
     }
     return;
   }
