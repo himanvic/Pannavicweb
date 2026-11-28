@@ -535,8 +535,7 @@ function wipeSessionMemory() {
 }
 window.addEventListener("pagehide", wipeSessionMemory);
 
-function triggerDownload(bytesOrBlob, filename, mime = "application/pdf") {
-  const blob = bytesOrBlob instanceof Blob ? bytesOrBlob : new Blob([bytesOrBlob], { type: mime });
+function performDirectDownload(blob, filename) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
@@ -545,6 +544,75 @@ function triggerDownload(bytesOrBlob, filename, mime = "application/pdf") {
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 4000);
+}
+
+function askSaveFilenameModal(defaultName, sizeBytes) {
+  return new Promise(resolve => {
+    const modal = document.getElementById("saveRenameModal");
+    const subEl = document.getElementById("saveRenameSub");
+    const input = document.getElementById("saveRenameInput");
+    const okBtn = document.getElementById("saveRenameConfirm");
+    const cancelBtn = document.getElementById("saveRenameCancel");
+    if (!modal || !input || !okBtn || !cancelBtn) {
+      resolve(defaultName);
+      return;
+    }
+
+    const extMatch = defaultName.match(/(\.[^.]+)$/);
+    const ext = extMatch ? extMatch[1] : "";
+    if (subEl) subEl.textContent = `Ready to save (${fmtSize(sizeBytes)}) — rename or press Download.`;
+    input.value = defaultName;
+    modal.hidden = false;
+    setTimeout(() => {
+      input.focus();
+      const stemEnd = ext ? defaultName.length - ext.length : defaultName.length;
+      input.setSelectionRange(0, Math.max(0, stemEnd));
+    }, 30);
+
+    const cleanup = val => {
+      modal.hidden = true;
+      okBtn.removeEventListener("click", onConfirm);
+      cancelBtn.removeEventListener("click", onCancel);
+      input.removeEventListener("keydown", onKey);
+      modal.removeEventListener("click", onBackdrop);
+      resolve(val);
+    };
+    const onConfirm = () => {
+      let clean = input.value.trim().replace(/[\\/:*?"<>|]/g, "_");
+      if (!clean) clean = defaultName;
+      if (ext && !clean.toLowerCase().endsWith(ext.toLowerCase())) {
+        clean += ext;
+      }
+      cleanup(clean);
+    };
+    const onCancel = () => cleanup(null);
+    const onKey = e => {
+      if (e.key === "Enter") { e.preventDefault(); onConfirm(); }
+      else if (e.key === "Escape") { e.preventDefault(); onCancel(); }
+    };
+    const onBackdrop = e => { if (e.target === modal) onCancel(); };
+
+    okBtn.addEventListener("click", onConfirm);
+    cancelBtn.addEventListener("click", onCancel);
+    input.addEventListener("keydown", onKey);
+    modal.addEventListener("click", onBackdrop);
+  });
+}
+
+function triggerDownload(bytesOrBlob, filename, mime = "application/pdf", skipPrompt = false) {
+  const blob = bytesOrBlob instanceof Blob ? bytesOrBlob : new Blob([bytesOrBlob], { type: mime });
+  if (skipPrompt) {
+    performDirectDownload(blob, filename);
+    return;
+  }
+  askSaveFilenameModal(filename, blob.size).then(chosenName => {
+    if (!chosenName) {
+      setStatus("Download cancelled.");
+      return;
+    }
+    performDirectDownload(blob, chosenName);
+    setStatus(`Saved "${chosenName}" (${fmtSize(blob.size)}).`);
+  });
 }
 
 async function fileToImage(file) {
@@ -2696,7 +2764,7 @@ async function renderConvert() {
         await pg.render({ canvasContext: c.getContext("2d"), viewport: vp }).promise;
         const imgBytes = await canvasToBlobBytes(c, mime, 0.9);
         freeCanvas(c);
-        triggerDownload(imgBytes, `${pdfFile.name.replace(/\.pdf$/i, "")}_p${p}.${state.convertOutFormat}`, mime);
+        triggerDownload(imgBytes, `${pdfFile.name.replace(/\.pdf$/i, "")}_p${p}.${state.convertOutFormat}`, mime, pdfDoc.numPages > 1);
         await yieldUi();
       }
       setStatus(`Exported ${pdfDoc.numPages} ${state.convertOutFormat.toUpperCase()} page(s).`);
