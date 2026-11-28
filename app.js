@@ -400,15 +400,106 @@ async function destroySharedPdf() {
   }
 }
 
-async function getSharedPdfDoc(fileObj) {
+function askPdfPasswordModal(fileName, wrongAttempt = false) {
+  const modal = document.getElementById("pdfPwModal");
+  const fileEl = document.getElementById("pwModalFile");
+  const inputEl = document.getElementById("pwModalInput");
+  const errEl = document.getElementById("pwModalErr");
+  const toggleBtn = document.getElementById("pwModalToggle");
+  const cancelBtn = document.getElementById("pwModalCancel");
+  const unlockBtn = document.getElementById("pwModalUnlock");
+
+  if (!modal || !inputEl) return Promise.resolve(null);
+  fileEl.textContent = `Enter password to unlock "${fileName}" locally in memory.`;
+  inputEl.value = "";
+  inputEl.type = "password";
+  if (toggleBtn) toggleBtn.textContent = "Show";
+  if (errEl) {
+    errEl.hidden = !wrongAttempt;
+    errEl.textContent = wrongAttempt ? "Incorrect password. Please try again." : "";
+  }
+  modal.hidden = false;
+  setTimeout(() => inputEl.focus(), 20);
+
+  return new Promise(resolve => {
+    const cleanup = res => {
+      modal.hidden = true;
+      inputEl.value = "";
+      unlockBtn?.removeEventListener("click", onSubmit);
+      cancelBtn?.removeEventListener("click", onCancel);
+      toggleBtn?.removeEventListener("click", onToggle);
+      inputEl.removeEventListener("keydown", onKey);
+      resolve(res);
+    };
+    const onSubmit = () => { if (inputEl.value) cleanup(inputEl.value); };
+    const onCancel = () => cleanup(null);
+    const onToggle = () => {
+      const show = inputEl.type === "password";
+      inputEl.type = show ? "text" : "password";
+      toggleBtn.textContent = show ? "Hide" : "Show";
+    };
+    const onKey = e => {
+      if (e.key === "Enter") { e.preventDefault(); onSubmit(); }
+      else if (e.key === "Escape") { e.preventDefault(); onCancel(); }
+    };
+    unlockBtn?.addEventListener("click", onSubmit);
+    cancelBtn?.addEventListener("click", onCancel);
+    toggleBtn?.addEventListener("click", onToggle);
+    inputEl.addEventListener("keydown", onKey);
+  });
+}
+
+async function openPdfDocSmart(fileObj) {
   const pj = await ensurePdfJs();
+  let password = fileObj.password || undefined;
+  let wrongAttempt = false;
+  while (true) {
+    try {
+      const doc = await pj.getDocument({
+        data: fileObj.bytes.slice(),
+        password,
+        enableXfa: false
+      }).promise;
+      fileObj.password = password;
+      return doc;
+    } catch (err) {
+      if (err?.name !== "PasswordException") throw err;
+      const entered = await askPdfPasswordModal(fileObj.name, wrongAttempt);
+      if (entered === null) {
+        const cancelErr = new Error("Password prompt cancelled.");
+        cancelErr.isCancelled = true;
+        throw cancelErr;
+      }
+      password = entered;
+      wrongAttempt = true;
+    }
+  }
+}
+
+async function getSharedPdfDoc(fileObj) {
   if (state.sharedPdfDoc && state.sharedPdfDoc.bytes === fileObj.bytes) {
     return state.sharedPdfDoc.doc;
   }
   await destroySharedPdf();
-  const doc = await pj.getDocument({ data: fileObj.bytes.slice(), enableXfa: false }).promise;
+  const doc = await openPdfDocSmart(fileObj);
   state.sharedPdfDoc = { bytes: fileObj.bytes, doc };
   return doc;
+}
+
+function bindSlotDrop(slotEl, onFiles) {
+  if (!slotEl) return;
+  slotEl.addEventListener("dragover", e => {
+    e.preventDefault();
+    e.stopPropagation();
+    slotEl.classList.add("drag-over");
+  });
+  slotEl.addEventListener("dragleave", () => slotEl.classList.remove("drag-over"));
+  slotEl.addEventListener("drop", e => {
+    e.preventDefault();
+    e.stopPropagation();
+    slotEl.classList.remove("drag-over");
+    if (e.dataTransfer?.files?.length) onFiles(e.dataTransfer.files);
+  });
 }
 
 function wipeSessionMemory() {
@@ -418,6 +509,7 @@ function wipeSessionMemory() {
   state.cachedPptx = null;
   for (const f of state.files) {
     if (f.bytes?.fill) f.bytes.fill(0);
+    f.password = "";
   }
   state.files = [];
   if (state.idFront?.url) URL.revokeObjectURL(state.idFront.url);
@@ -1521,10 +1613,17 @@ async function handleIncomingFiles(fileList) {
         setStatus(err.message);
         return;
       }
-      const fIdx = state.files.push({ name: f.name, bytes, type: f.type }) - 1;
+      const fileRec = { name: f.name, bytes, type: f.type };
+      const fIdx = state.files.push(fileRec) - 1;
       if (f.name.toLowerCase().endsWith(".pdf") || f.type === "application/pdf") {
-        const pj = await ensurePdfJs();
-        const pdfDoc = await pj.getDocument({ data: bytes.slice(), enableXfa: false }).promise;
+        let pdfDoc;
+        try {
+          pdfDoc = await openPdfDocSmart(fileRec);
+        } catch (err) {
+          setStatus(err?.isCancelled ? `Skipped locked PDF "${f.name}".` : `Unable to open "${f.name}".`);
+          state.files.pop();
+          continue;
+        }
         for (let p = 1; p <= pdfDoc.numPages; p++) {
           if (state.cancelRequested) break;
           const page = await pdfDoc.getPage(p);
@@ -1588,15 +1687,19 @@ async function handleIncomingFiles(fileList) {
     setStatus(err.message);
     return;
   }
-  state.files = [{ name: f.name, bytes, type: f.type }];
+  const fileRec = { name: f.name, bytes, type: f.type };
+  state.files = [fileRec];
   state.redactRects = {};
   state.redactPage = 1;
   state.readerPage = 1;
   state.readerTextOut = "";
   await destroySharedPdf();
-  if (state.tool === "redact" && (f.type === "application/pdf" || f.name.toLowerCase().endsWith(".pdf"))) {
-    const pj = await ensurePdfJs();
-    state.redactPdfDoc = await pj.getDocument({ data: bytes.slice(), enableXfa: false }).promise;
+  if (state.tool === "redact" && isPdfFile) {
+    try {
+      state.redactPdfDoc = await openPdfDocSmart(fileRec);
+    } catch (err) {
+      setStatus(err?.isCancelled ? "Password required to redact locked PDF." : "Unable to load PDF.");
+    }
   }
   setStatus(`Loaded ${f.name} (${fmtSize(bytes.length)}) locally.`);
   renderCurrentTool();
@@ -1646,6 +1749,53 @@ primaryDropZone?.addEventListener("drop", e => {
   e.preventDefault();
   primaryDropZone.classList.remove("drag-over");
   handleIncomingFiles(e.dataTransfer?.files);
+});
+
+// Window-wide Drag & Drop (works from Home Hub or any Studio tool even after a file is open)
+const globalDropOverlay = document.getElementById("globalDropOverlay");
+let globalDragDepth = 0;
+const hasDraggedFiles = e => Array.from(e.dataTransfer?.types || []).includes("Files");
+
+window.addEventListener("dragenter", e => {
+  if (!hasDraggedFiles(e)) return;
+  e.preventDefault();
+  globalDragDepth++;
+  if (globalDropOverlay && !e.target?.closest?.(".id-slot")) {
+    globalDropOverlay.hidden = false;
+  }
+});
+window.addEventListener("dragover", e => {
+  if (!hasDraggedFiles(e)) return;
+  e.preventDefault();
+});
+window.addEventListener("dragleave", e => {
+  if (!hasDraggedFiles(e)) return;
+  globalDragDepth = Math.max(0, globalDragDepth - 1);
+  if (globalDragDepth === 0 && globalDropOverlay) globalDropOverlay.hidden = true;
+});
+window.addEventListener("drop", async e => {
+  if (!hasDraggedFiles(e)) return;
+  e.preventDefault();
+  globalDragDepth = 0;
+  if (globalDropOverlay) globalDropOverlay.hidden = true;
+  primaryDropZone?.classList.remove("drag-over");
+  const files = e.dataTransfer?.files;
+  if (!files?.length) return;
+  if (hubView && !hubView.hidden) {
+    openTool("reader");
+  }
+  if (state.tool === "idcard" && files[0]) {
+    if (!state.idFront) state.idFront = await fileToImage(files[0]);
+    else state.idBack = await fileToImage(files[0]);
+    renderIdCard();
+    return;
+  }
+  if (state.tool === "compare" && files[0]) {
+    const slot = !state.compareA ? "A" : "B";
+    await loadCompareFile(slot, files[0]);
+    return;
+  }
+  await handleIncomingFiles(files);
 });
 
 // ---------------- Render Dispatcher ----------------
@@ -1778,7 +1928,19 @@ async function renderReader() {
   }
 
   if (isPdf) {
-    const pdfDoc = await getSharedPdfDoc(f);
+    let pdfDoc;
+    try {
+      pdfDoc = await getSharedPdfDoc(f);
+    } catch (err) {
+      workspaceStage.innerHTML = `
+        <div class="stat-card">
+          <strong>${err?.isCancelled ? "Password required to open this locked PDF." : "Unable to open this PDF."}</strong>
+          <button class="btn-primary" id="retryUnlockReaderBtn" type="button" style="width:auto;justify-self:start;padding:9px 16px;">Enter Password to Open</button>
+        </div>`;
+      document.getElementById("retryUnlockReaderBtn")?.addEventListener("click", () => renderReader());
+      setStatus(err?.isCancelled ? "Locked PDF waiting for password." : "Unable to decode PDF.");
+      return;
+    }
     state.readerPage = Math.max(1, Math.min(pdfDoc.numPages, state.readerPage));
     const pg = await pdfDoc.getPage(state.readerPage);
     const vp = pg.getViewport({ scale: state.readerZoom });
@@ -2239,7 +2401,19 @@ async function renderCompress() {
   const host = document.getElementById("compPreviewHost");
 
   if (isPdf) {
-    const pdfDoc = await getSharedPdfDoc(f);
+    let pdfDoc;
+    try {
+      pdfDoc = await getSharedPdfDoc(f);
+    } catch (err) {
+      workspaceStage.innerHTML = `
+        <div class="stat-card">
+          <strong>${err?.isCancelled ? "Password required to open this locked PDF." : "Unable to open this PDF."}</strong>
+          <button class="btn-primary" id="retryUnlockReaderBtn" type="button" style="width:auto;justify-self:start;padding:9px 16px;">Enter Password to Open</button>
+        </div>`;
+      document.getElementById("retryUnlockReaderBtn")?.addEventListener("click", () => renderReader());
+      setStatus(err?.isCancelled ? "Locked PDF waiting for password." : "Unable to decode PDF.");
+      return;
+    }
     const p1 = await pdfDoc.getPage(1);
     const vp = p1.getViewport({ scale: 0.65 });
     const c = document.createElement("canvas");
@@ -2430,6 +2604,8 @@ function renderIdCard() {
     </div>
   `;
 
+  const slotF = document.querySelector('label[for="idFrontInput"]');
+  const slotB = document.querySelector('label[for="idBackInput"]');
   document.getElementById("idFrontInput")?.addEventListener("change", async e => {
     const f = e.target.files?.[0];
     if (f) { state.idFront = await fileToImage(f); renderIdCard(); }
@@ -2437,6 +2613,12 @@ function renderIdCard() {
   document.getElementById("idBackInput")?.addEventListener("change", async e => {
     const f = e.target.files?.[0];
     if (f) { state.idBack = await fileToImage(f); renderIdCard(); }
+  });
+  bindSlotDrop(slotF, async files => {
+    if (files[0]?.type?.startsWith("image/")) { state.idFront = await fileToImage(files[0]); renderIdCard(); }
+  });
+  bindSlotDrop(slotB, async files => {
+    if (files[0]?.type?.startsWith("image/")) { state.idBack = await fileToImage(files[0]); renderIdCard(); }
   });
 
   document.getElementById("exportIdA4Btn")?.addEventListener("click", async () => {
@@ -2679,11 +2861,31 @@ function renderOrganize() {
       const srcFile = state.files[pg.fileIdx];
       if (pg.kind === "pdf") {
         if (!loadedPdfDocs[pg.fileIdx]) {
-          loadedPdfDocs[pg.fileIdx] = await PDFDocument.load(srcFile.bytes);
+          try {
+            loadedPdfDocs[pg.fileIdx] = { kind: "lib", doc: await PDFDocument.load(srcFile.bytes) };
+          } catch {
+            loadedPdfDocs[pg.fileIdx] = { kind: "js", doc: await openPdfDocSmart(srcFile) };
+          }
         }
-        const [copied] = await outDoc.copyPages(loadedPdfDocs[pg.fileIdx], [pg.pageIdx]);
-        if (pg.rotate) copied.setRotation(degrees((copied.getRotation().angle + pg.rotate) % 360));
-        outDoc.addPage(copied);
+        const entry = loadedPdfDocs[pg.fileIdx];
+        if (entry.kind === "lib") {
+          const [copied] = await outDoc.copyPages(entry.doc, [pg.pageIdx]);
+          if (pg.rotate) copied.setRotation(degrees((copied.getRotation().angle + pg.rotate) % 360));
+          outDoc.addPage(copied);
+        } else {
+          const pdfPg = await entry.doc.getPage(pg.pageIdx + 1);
+          const vp = pdfPg.getViewport({ scale: state.lowRam ? 1.2 : 1.5 });
+          const c = document.createElement("canvas");
+          c.width = vp.width; c.height = vp.height;
+          await pdfPg.render({ canvasContext: c.getContext("2d"), viewport: vp }).promise;
+          const jpg = await canvasToBlobBytes(c, "image/jpeg", 0.9);
+          freeCanvas(c);
+          const emb = await outDoc.embedJpg(jpg);
+          const baseVp = pdfPg.getViewport({ scale: 1 });
+          const np = outDoc.addPage([baseVp.width, baseVp.height]);
+          np.drawImage(emb, { x: 0, y: 0, width: np.getWidth(), height: np.getHeight() });
+          if (pg.rotate) np.setRotation(degrees(pg.rotate));
+        }
       } else {
         const imgEl = new Image();
         imgEl.src = pg.thumbUrl;
@@ -2707,6 +2909,26 @@ function renderOrganize() {
 }
 
 // ---------------- 6. Side-by-Side PDF Visual Compare ----------------
+async function loadCompareFile(slot, f) {
+  if (!f) return;
+  const b = new Uint8Array(await f.arrayBuffer());
+  try { assertSafeDocumentBytes(b, f.name); } catch (err) { setStatus(err.message); return; }
+  try {
+    const doc = await openPdfDocSmart({ name: f.name, bytes: b, type: f.type });
+    if (slot === "A") {
+      if (state.compareA?.doc) { try { state.compareA.doc.destroy(); } catch {} }
+      state.compareA = { name: f.name, doc };
+    } else {
+      if (state.compareB?.doc) { try { state.compareB.doc.destroy(); } catch {} }
+      state.compareB = { name: f.name, doc };
+    }
+    state.comparePage = 1;
+    renderCompare();
+  } catch (err) {
+    setStatus(err?.isCancelled ? `Locked PDF "${f.name}" requires password.` : "Unable to load comparison PDF.");
+  }
+}
+
 async function renderCompare() {
   const maxP = Math.max(state.compareA?.doc?.numPages || 1, state.compareB?.doc?.numPages || 1);
   inspectorBody.innerHTML = `
@@ -2747,30 +2969,16 @@ async function renderCompare() {
     <div class="split-grid" id="compareViews"></div>
   `;
 
-  document.getElementById("cmpInputA")?.addEventListener("change", async e => {
+  document.getElementById("cmpInputA")?.addEventListener("change", e => {
     const f = e.target.files?.[0];
-    if (f) {
-      const b = new Uint8Array(await f.arrayBuffer());
-      try { assertSafeDocumentBytes(b, f.name); } catch (err) { setStatus(err.message); return; }
-      const pj = await ensurePdfJs();
-      if (state.compareA?.doc) { try { state.compareA.doc.destroy(); } catch {} }
-      state.compareA = { name: f.name, doc: await pj.getDocument({ data: b, enableXfa: false }).promise };
-      state.comparePage = 1;
-      renderCompare();
-    }
+    if (f) loadCompareFile("A", f);
   });
-  document.getElementById("cmpInputB")?.addEventListener("change", async e => {
+  document.getElementById("cmpInputB")?.addEventListener("change", e => {
     const f = e.target.files?.[0];
-    if (f) {
-      const b = new Uint8Array(await f.arrayBuffer());
-      try { assertSafeDocumentBytes(b, f.name); } catch (err) { setStatus(err.message); return; }
-      const pj = await ensurePdfJs();
-      if (state.compareB?.doc) { try { state.compareB.doc.destroy(); } catch {} }
-      state.compareB = { name: f.name, doc: await pj.getDocument({ data: b, enableXfa: false }).promise };
-      state.comparePage = 1;
-      renderCompare();
-    }
+    if (f) loadCompareFile("B", f);
   });
+  bindSlotDrop(document.querySelector('label[for="cmpInputA"]'), files => { if (files[0]) loadCompareFile("A", files[0]); });
+  bindSlotDrop(document.querySelector('label[for="cmpInputB"]'), files => { if (files[0]) loadCompareFile("B", files[0]); });
 
   if (state.compareA && state.compareB) {
     const views = document.getElementById("compareViews");
