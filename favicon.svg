@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="none">
+  <defs>
+    <linearGradient id="bgGrad" x1="0" y1="0" x2="100" y2="100" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#192A4E"/>
+      <stop offset="52%" stop-color="#0D1932"/>
+      <stop offset="100%" stop-color="#060B16"/>
+    </linearGradient>
+    <linearGradient id="borderGrad" x1="0" y1="0" x2="0" y2="100" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#E6C275" stop-opacity="0.55"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.12"/>
+    </linearGradient>
+    <radialGradient id="champagneGlow" cx="22" cy="18" r="55" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#E2B45A" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#E2B45A" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="sapphireGrad" x1="34" y1="37" x2="65" y2="58" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2E8BFF"/>
+      <stop offset="100%" stop-color="#0A66FF"/>
+    </linearGradient>
+  </defs>
+  <rect x="1" y="1" width="98" height="98" rx="25" fill="url(#bgGrad)" stroke="url(#borderGrad)" stroke-width="2"/>
+  <circle cx="22" cy="18" r="52" fill="url(#champagneGlow)"/>
+  <rect x="24" y="14" width="53" height="65" rx="5.5" fill="#2D4574"/>
+  <path d="M25.5 19 H61 L77 35 V79.5 Q77 85 71.5 85 H25.5 Q20 85 20 79.5 V24.5 Q20 19 25.5 19 Z" fill="#FAF7F0"/>
+  <path d="M61 19 V33 Q61 35 63 35 H77 Z" fill="#E2B45A"/>
+  <rect x="30.5" y="33.5" width="7.2" height="42" rx="3.6" fill="#0E1F42"/>
+  <path d="M34 37 H51.5 C62.5 37 65 41.5 65 47.5 C65 53.5 62.5 58 51.5 58 H38"
+        stroke="url(#sapphireGrad)" stroke-width="6.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="44.5" y="64.8" width="21.5" height="4.2" rx="2.1" fill="#C83E2B"/>
+  <rect x="44.5" y="71.8" width="13.5" height="3.6" rx="1.8" fill="#D4CBB8"/>
+</svg>
