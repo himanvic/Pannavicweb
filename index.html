@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="theme-color" content="#0A66FF" />
+  <title>Pannavic Web — Offline PDF &amp; Document Studio</title>
+  <meta name="description" content="Private, offline PDF, Word, PowerPoint & image studio for Desktop, iPad, and Mobile browsers." />
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="ambient-bg" aria-hidden="true"></div>
+  <div class="scroll-progress" id="scrollProgress" aria-hidden="true"></div>
+
+  <!-- Top Frosted Header -->
+  <header class="top-nav">
+    <div class="nav-inner">
+      <button class="brand-btn" id="goHomeBtn" type="button" title="Back to All Tools">
+        <img src="favicon.svg" alt="Pannavic official logo" width="36" height="36" />
+        <span class="brand-text">
+          <strong>Pannavic Web</strong>
+          <small>A calm, private desk</small>
+        </span>
+      </button>
+
+      <nav class="quick-pills" id="quickNavPills" aria-label="Workspace Tools">
+        <button class="nav-pill active" data-view="hub" type="button">All Tools</button>
+        <button class="nav-pill" data-tool="reader" type="button">Reader</button>
+        <button class="nav-pill" data-tool="compress" type="button">Compress</button>
+        <button class="nav-pill" data-tool="printsaver" type="button">Print-Saver</button>
+        <button class="nav-pill" data-tool="redact" type="button">Redact</button>
+        <button class="nav-pill" data-tool="organize" type="button">Merge</button>
+        <button class="nav-pill" data-tool="integrity" type="button">Security</button>
+      </nav>
+
+      <div class="nav-actions">
+        <div class="offline-badge" id="offlineStatusPill" title="Bookmark this page to keep working offline without internet">
+          <span class="dot"></span>
+          <span id="offlineStatusText">Local</span>
+        </div>
+
+        <!-- Compact Theme Dropdown Menu (Auto System | Light | Dark) -->
+        <div class="theme-dropdown" id="themeDropdown">
+          <button class="theme-trigger" id="themeMenuBtn" type="button" aria-haspopup="menu" aria-expanded="false" title="Color Theme">
+            <span class="theme-trigger-icon" id="activeThemeIcon"></span>
+            <span class="caret" aria-hidden="true">&#9662;</span>
+          </button>
+          <div class="theme-menu" id="themeMenu" role="menu" hidden>
+            <button class="theme-menu-item active" data-theme-choice="system" role="menuitem" type="button">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+              <span>Auto (System)</span>
+              <span class="menu-check">&#10003;</span>
+            </button>
+            <button class="theme-menu-item" data-theme-choice="light" role="menuitem" type="button">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><line x1="12" y1="2" x2="12" y2="4"/><line x1="12" y1="20" x2="12" y2="22"/><line x1="4.93" y1="4.93" x2="6.34" y2="6.34"/><line x1="17.66" y1="17.66" x2="19.07" y2="19.07"/><line x1="2" y1="12" x2="4" y2="12"/><line x1="20" y1="12" x2="22" y2="12"/><line x1="4.93" y1="19.07" x2="6.34" y2="17.66"/><line x1="17.66" y1="6.34" x2="19.07" y2="4.93"/></svg>
+              <span>Light</span>
+              <span class="menu-check">&#10003;</span>
+            </button>
+            <button class="theme-menu-item" data-theme-choice="dark" role="menuitem" type="button">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+              <span>Dark</span>
+              <span class="menu-check">&#10003;</span>
+            </button>
+          </div>
+        </div>
+
+        <button class="action-chip accent" id="pwaInstallBtn" type="button" hidden>+ Install App</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- VIEW 1: Tool Hub Landing Screen -->
+  <main class="hub-view container view-animate" id="hubView">
+    <section class="hub-hero reveal-item">
+      <div class="hero-kicker">
+        <span>Pannavic Desktop &amp; Tablet</span>
+      </div>
+      <h1>Documents handled privately, <span class="gradient-span">right on your device.</span></h1>
+      <p>
+        Open PDFs, Word, and PowerPoint decks, compress to exact upload limits, convert dark slides for printing, redact permanently, and lock PDFs — zero server uploads.
+      </p>
+    </section>
+
+    <section class="hub-grid" id="hubToolGrid" aria-label="All Offline Tools">
+      <button class="hub-card reveal-item" data-tool="reader" type="button">
+        <div class="hub-icon ic-blue">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+        </div>
+        <div class="hub-card-body">
+          <h3>Interactive Document Reader</h3>
+          <p>Read, zoom, and mark PDFs, or view Word (.docx), PowerPoint (.pptx), Excel (.xlsx), CSV &amp; photos offline.</p>
+        </div>
+        <span class="hub-tag">PDF &bull; DOCX &bull; PPTX &bull; XLSX</span>
+      </button>
+
+      <button class="hub-card reveal-item" data-tool="compress" type="button">
+        <div class="hub-icon ic-green">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" y1="10" x2="21" y2="3"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
+        </div>
+        <div class="hub-card-body">
+          <h3>Target-KB Compress</h3>
+          <p>Automatically shrink PDFs or photos to fit cleanly under &lt; 200 KB, &lt; 500 KB, or any custom KB upload limit.</p>
+        </div>
+        <span class="hub-tag">Exact Size Fit</span>
+      </button>
+
+      <button class="hub-card reveal-item" data-tool="printsaver" type="button">
+        <div class="hub-icon ic-purple">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+        </div>
+        <div class="hub-card-body">
+          <h3>Print-Saver Filter</h3>
+          <p>Preview side-by-side and convert dark-background slides into crisp white or greyscale pages to save printer ink.</p>
+        </div>
+        <span class="hub-tag">Save Printer Ink</span>
+      </button>
+
+      <button class="hub-card reveal-item" data-tool="idcard" type="button">
+        <div class="hub-icon ic-orange">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>
+        </div>
+        <div class="hub-card-body">
+          <h3>2-Side ID Card &rarr; A4</h3>
+          <p>Place Front and Back ID card photos neatly centered onto a single print-ready A4 PDF sheet.</p>
+        </div>
+        <span class="hub-tag">Print-Ready A4</span>
+      </button>
+
+      <button class="hub-card reveal-item" data-tool="redact" type="button">
+        <div class="hub-icon ic-red">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><line x1="9" y1="12" x2="15" y2="12"/></svg>
+        </div>
+        <div class="hub-card-body">
+          <h3>True Pixel Redaction</h3>
+          <p>Drag blackout boxes directly via cursor, touch, or stylus. Permanently removes underlying text so it cannot be copied.</p>
+        </div>
+        <span class="hub-tag">+ Corner Stamp</span>
+      </button>
+
+      <button class="hub-card reveal-item" data-tool="convert" type="button">
+        <div class="hub-icon ic-teal">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></svg>
+        </div>
+        <div class="hub-card-body">
+          <h3>Office &amp; Format to PDF</h3>
+          <p>Convert Word (.docx), PowerPoint (.pptx), Excel (.xlsx / .csv), and photos to PDF — or export PDF pages as JPG/PNG.</p>
+        </div>
+        <span class="hub-tag">Office &rarr; PDF</span>
+      </button>
+
+      <button class="hub-card reveal-item" data-tool="organize" type="button">
+        <div class="hub-icon ic-indigo">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></svg>
+        </div>
+        <div class="hub-card-body">
+          <h3>Merge, Split &amp; Rotate</h3>
+          <p>Combine multiple PDFs and images together, reorder pages visually, rotate 90&deg;, remove extras, and save.</p>
+        </div>
+        <span class="hub-tag">Visual Page Grid</span>
+      </button>
+
+      <button class="hub-card reveal-item" data-tool="compare" type="button">
+        <div class="hub-icon ic-amber">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="8" height="16" rx="1"/><rect x="13" y="4" width="8" height="16" rx="1"/></svg>
+        </div>
+        <div class="hub-card-body">
+          <h3>Side-by-Side Compare</h3>
+          <p>Inspect two PDF versions synchronously with highlighted visual differences to catch document edits instantly.</p>
+        </div>
+        <span class="hub-tag">Visual Diff</span>
+      </button>
+
+      <button class="hub-card reveal-item" data-tool="integrity" type="button">
+        <div class="hub-icon ic-emerald">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+        </div>
+        <div class="hub-card-body">
+          <h3>Lock PDF, Scrub &amp; Verify</h3>
+          <p>Add or remove standard PDF passwords (<code>_locked.pdf</code>), erase hidden author/camera tags, and verify SHA-256.</p>
+        </div>
+        <span class="hub-tag">Standard PDF Lock</span>
+      </button>
+    </section>
+
+    <!-- Non-intrusive Companion Card for Android App -->
+    <aside class="companion-promo reveal-item" id="androidPromoBanner" aria-label="Pannavic for Android">
+      <div class="promo-left">
+        <img src="favicon.svg" alt="Pannavic Android Logo" width="46" height="46" />
+        <div>
+          <span class="promo-badge">ANDROID COMPANION &bull; HARDWARE VAULT</span>
+          <h3>Carry a Private Vault, Decoy PIN &amp; Offline OCR in Your Pocket</h3>
+          <p>Zero internet permission. Built with C++20 and Android Keystore hardware encryption.</p>
+        </div>
+      </div>
+      <div class="promo-actions">
+        <a class="promo-cta" href="https://pannavic.pages.dev" target="_blank" rel="noopener">Explore Android App &rarr;</a>
+        <button class="promo-dismiss" id="dismissPromoBtn" type="button" title="Hide card" aria-label="Dismiss Android app card">&times;</button>
+      </div>
+    </aside>
+  </main>
+
+  <!-- VIEW 2: Focused Apple-Inspired Studio Workbench -->
+  <section class="studio-view container view-animate" id="studioView" hidden>
+    <div class="studio-bar">
+      <div class="studio-bar-left">
+        <button class="action-chip" id="backToHubBtn" type="button">&larr; All Tools</button>
+        <div>
+          <h2 id="toolHeading">Interactive Document Reader</h2>
+          <span class="studio-sub" id="dropSubtitle">Processed 100% locally inside your device memory.</span>
+        </div>
+      </div>
+      <div class="studio-bar-right">
+        <label class="ram-switch-wrap" for="lowRamToggle" title="Reduces memory load on older or 4 GB RAM laptops">
+          <span class="ram-label">Low-RAM Mode</span>
+          <input class="ios-switch" id="lowRamToggle" type="checkbox" />
+        </label>
+        <label class="action-chip" id="changeFileChip" for="primaryFileInput" hidden>+ Open File</label>
+        <button class="action-chip" id="clearSessionBtn" type="button" hidden>Clear</button>
+      </div>
+    </div>
+
+    <div class="studio-columns empty-mode" id="studioColumns">
+      <div class="studio-main">
+        <div class="drop-card" id="primaryDropZone">
+          <input class="hidden-input" id="primaryFileInput" type="file" accept=".pdf,image/*,.docx,.pptx,.txt,.md,.csv,.json,.log" />
+          <div class="drop-icon-circle" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+          </div>
+          <div class="drop-copy">
+            <strong id="dropTitle">Drop Any Document Here</strong>
+            <span id="dropHintLine">Runs locally in your browser &bull; Zero server uploads</span>
+          </div>
+          <div class="drop-btn-row">
+            <label class="btn-pick" for="primaryFileInput">Choose File</label>
+            <button class="btn-sample" id="loadSampleBtn" type="button">Try Sample PDF</button>
+          </div>
+        </div>
+
+        <div class="stage-panel" id="workspaceStage" hidden></div>
+      </div>
+
+      <aside class="inspector-card" id="inspectorPanel" aria-label="Tool Controls &amp; Export" hidden>
+        <div class="inspector-head">
+          <h3 id="inspectorTitle">Inspector</h3>
+          <span class="inspector-pill" id="inspectorPill">Ready</span>
+        </div>
+        <div id="inspectorBody"></div>
+        <div class="status-msg" id="actionStatus" aria-live="polite"></div>
+      </aside>
+    </div>
+  </section>
+
+  <!-- Floating Scroll Up / Down Helper Pill -->
+  <button class="float-scroll-btn" id="floatScrollBtn" type="button" title="Scroll Up / Down" aria-label="Scroll Up or Down">
+    &uarr; Top
+  </button>
+
+  <!-- Professional 4-Column Company Footer -->
+  <footer class="site-footer reveal-item">
+    <div class="container footer-grid">
+      <div class="footer-brand-col">
+        <div class="brand-btn" style="cursor:default;">
+          <img src="favicon.svg" alt="Pannavic official logo" width="32" height="32" />
+          <span class="brand-text">
+            <strong>Pannavic Web</strong>
+            <small>A calm, private desk</small>
+          </span>
+        </div>
+        <p class="footer-desc">
+          Offline document workbench for Desktop, iPad, and Mobile browsers. Zero cloud servers, zero tracking, zero ads.
+        </p>
+      </div>
+
+      <div class="footer-col">
+        <h4>Studio Tools</h4>
+        <button class="footer-link-btn" data-tool="reader" type="button">Interactive Document Reader</button>
+        <button class="footer-link-btn" data-tool="compress" type="button">Target-KB Compress</button>
+        <button class="footer-link-btn" data-tool="printsaver" type="button">Print-Saver Filter</button>
+        <button class="footer-link-btn" data-tool="redact" type="button">True Pixel Redaction</button>
+      </div>
+
+      <div class="footer-col">
+        <h4>Convert &amp; Organize</h4>
+        <button class="footer-link-btn" data-tool="convert" type="button">Office &amp; Format to PDF</button>
+        <button class="footer-link-btn" data-tool="idcard" type="button">2-Side ID Card &rarr; A4</button>
+        <button class="footer-link-btn" data-tool="organize" type="button">Merge, Split &amp; Rotate</button>
+        <button class="footer-link-btn" data-tool="compare" type="button">Side-by-Side Compare</button>
+      </div>
+
+      <div class="footer-col">
+        <h4>Privacy &amp; Mobile</h4>
+        <button class="footer-link-btn" data-tool="integrity" type="button">File Lock &amp; SHA-256</button>
+        <a href="https://pannavic.pages.dev" target="_blank" rel="noopener">Android App (Private Vault)</a>
+        <a href="https://pannavic.pages.dev#legal" target="_blank" rel="noopener">Privacy &amp; Legal Charter</a>
+      </div>
+    </div>
+
+    <div class="container footer-bottom">
+      <span>&copy; 2026 Pannavic &bull; Crafted for Offline Privacy</span>
+      <span>Bookmark this page once to keep using it offline anytime</span>
+    </div>
+  </footer>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

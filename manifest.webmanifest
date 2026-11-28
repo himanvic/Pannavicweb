@@ -1,0 +1,17 @@
+{
+  "name": "Pannavic Web Studio",
+  "short_name": "Pannavic Web",
+  "description": "Zero-upload offline PDF, Print-Saver, ID Card & Redaction Workbench for Desktop, iPad, and Mobile browsers.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#080B12",
+  "theme_color": "#0A66FF",
+  "icons": [
+    {
+      "src": "favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
