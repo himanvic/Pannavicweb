@@ -2642,7 +2642,7 @@ const TOOL_META = {
     multiple: false,
     dropTitle: "Drop a HEIC, MOV, or Apple iWork File",
     dropSub:
-      "Convert Apple photos, MOV frames, or embedded iWork PDF previews locally on Mac, iPhone, or iPad.",
+      "Convert HEIC/HEIF photos and MOV/M4V frames, or extract embedded iWork PDF previews, in your browser.",
   },
 };
 

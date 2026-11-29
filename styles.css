@@ -636,6 +636,12 @@ select:focus-visible,
   font-weight: 700; font-size: 13.5px; cursor: pointer;
 }
 
+#inspectorBody > .btn-primary + .btn-secondary,
+#inspectorBody > .btn-secondary + .btn-primary {
+  display: block;
+  margin-top: 8px;
+}
+
 .stat-card { background: var(--surface-alt); border-radius: 14px; padding: 12px; font-size: 12.5px; display: grid; gap: 6px; min-width: 0; }
 .stat-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; min-width: 0; }
 .stat-row span { flex-shrink: 0; color: var(--muted); }
@@ -1599,7 +1605,7 @@ select:focus-visible,
 .compression-file-summary .stat-row strong { max-width: 62%; }
 
 .tool-privacy-note {
-  margin: -4px 0 0;
+  margin: 8px 0 0;
   color: var(--muted);
   font-size: 11.5px;
   line-height: 1.5;
