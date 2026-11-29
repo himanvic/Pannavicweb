@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://pannavicweb.pages.dev/sitemap.xml
