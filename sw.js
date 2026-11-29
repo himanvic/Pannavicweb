@@ -1,4 +1,4 @@
-const CACHE_NAME = "pannavicweb-offline-v30";
+const CACHE_NAME = "pannavicweb-offline-v45";
 const PRECACHE_ASSETS = [
   "./",
   "./styles.css",
@@ -9,6 +9,34 @@ const PRECACHE_ASSETS = [
   "./vendor/pdf.min.mjs",
   "./vendor/pdf.worker.min.mjs",
   "./vendor/pannavic_wasm.js",
+  "./vendor/qpdf/dist/api.js",
+  "./vendor/qpdf/dist/engine.js",
+  "./vendor/qpdf/dist/errors.js",
+  "./vendor/qpdf/dist/index.js",
+  "./vendor/qpdf/dist/inline-executor.js",
+  "./vendor/qpdf/dist/input.js",
+  "./vendor/qpdf/dist/progress.js",
+  "./vendor/qpdf/dist/protocol.js",
+  "./vendor/qpdf/dist/transfer.js",
+  "./vendor/qpdf/dist/types.js",
+  "./vendor/qpdf/dist/wasm-loader.js",
+  "./vendor/qpdf/dist/worker-handler.js",
+  "./vendor/qpdf/dist/worker-pool.js",
+  "./vendor/qpdf/dist/worker-url.js",
+  "./vendor/qpdf/dist/worker.js",
+  "./vendor/qpdf/dist/jobs/compress.js",
+  "./vendor/qpdf/dist/jobs/decrypt.js",
+  "./vendor/qpdf/dist/jobs/encrypt.js",
+  "./vendor/qpdf/dist/jobs/info.js",
+  "./vendor/qpdf/dist/jobs/job.js",
+  "./vendor/qpdf/dist/jobs/linearize.js",
+  "./vendor/qpdf/dist/jobs/merge.js",
+  "./vendor/qpdf/dist/jobs/rotate.js",
+  "./vendor/qpdf/dist/jobs/select-pages.js",
+  "./vendor/qpdf/dist/jobs/split.js",
+  "./vendor/qpdf/dist/wasm/meta.mjs",
+  "./vendor/qpdf/dist/wasm/qpdf.mjs",
+  "./vendor/qpdf/dist/wasm/qpdf.wasm",
 ];
 
 function cleanResponse(resp) {
@@ -65,19 +93,18 @@ self.addEventListener("fetch", (event) => {
 
   if (event.request.mode === "navigate") {
     event.respondWith(
-      caches
-        .match("./", { ignoreSearch: true, ignoreVary: true })
-        .then((cached) => {
-          if (cached) return cleanResponse(cached);
-          return fetch(event.request).then((res) => {
-            const clean = cleanResponse(res);
-            if (clean && clean.status === 200) {
-              const copy = clean.clone();
-              caches.open(CACHE_NAME).then((c) => c.put("./", copy));
-            }
-            return clean;
-          });
-        }),
+      fetch(event.request)
+        .then((res) => {
+          const clean = cleanResponse(res);
+          if (clean && clean.status === 200) {
+            const copy = clean.clone();
+            caches.open(CACHE_NAME).then((c) => c.put("./", copy));
+          }
+          return clean;
+        })
+        .catch(() =>
+          caches.match("./", { ignoreSearch: true, ignoreVary: true }),
+        ),
     );
     return;
   }
