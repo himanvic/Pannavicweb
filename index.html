@@ -7,16 +7,18 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="theme-color" content="#0A66FF" />
   <title>Pannavic Web — Offline PDF &amp; Document Studio</title>
-  <meta name="description" content="Private, offline PDF, Word, PowerPoint, Excel &amp; image studio for Desktop, iPad, and Mobile browsers." />
+  <meta name="description" content="Private, offline PDF, Word, PowerPoint, Excel, and image tools for modern browsers on Windows, Android, Apple devices, and more." />
   <meta property="og:title" content="Pannavic Web — Offline PDF &amp; Document Studio" />
   <meta property="og:description" content="Private, 100% offline PDF, Word, PowerPoint, Excel &amp; image studio running locally in your browser with zero uploads." />
   <meta property="og:type" content="website" />
   <meta property="og:url" content="https://pannavicweb.pages.dev/" />
   <meta property="og:image" content="https://pannavicweb.pages.dev/og-preview.png" />
+  <meta property="og:image:alt" content="Pannavic Web offline document studio with the Pannavic favicon and private, on-device tools." />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="Pannavic Web — Offline PDF &amp; Document Studio" />
   <meta name="twitter:description" content="Private, 100% offline PDF, Word, PowerPoint, Excel &amp; image studio in your browser." />
   <meta name="twitter:image" content="https://pannavicweb.pages.dev/og-preview.png" />
+  <meta name="twitter:image:alt" content="Pannavic Web offline document studio with the Pannavic favicon and private, on-device tools." />
   <link rel="icon" type="image/svg+xml" href="favicon.svg" />
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="stylesheet" href="styles.css" />
@@ -24,12 +26,23 @@
 <body>
   <div class="ambient-bg" aria-hidden="true"></div>
   <div class="scroll-progress" id="scrollProgress" aria-hidden="true"></div>
+  <aside class="update-notice" id="updateNotice" role="region" aria-live="polite" aria-labelledby="updateNoticeTitle" hidden>
+    <span class="update-notice-icon" aria-hidden="true">↻</span>
+    <div class="update-notice-copy">
+      <strong id="updateNoticeTitle">Update ready</strong>
+      <span>Refresh now, or choose Later to apply it in 3 hours once your workspace is clear.</span>
+    </div>
+    <div class="update-notice-actions">
+      <button class="update-notice-later" id="dismissUpdateBtn" type="button">Later</button>
+      <button class="update-notice-refresh" id="applyUpdateBtn" type="button">Refresh</button>
+    </div>
+  </aside>
 
   <!-- Top Frosted Header -->
   <header class="top-nav">
     <div class="nav-inner">
       <button class="brand-btn" id="goHomeBtn" type="button" title="Back to All Tools">
-        <img src="favicon.svg" alt="Pannavic official logo" width="36" height="36" draggable="false" />
+        <img class="brand-logo" src="favicon.svg" alt="Pannavic Web logo" width="40" height="40" draggable="false" />
         <span class="brand-text">
           <strong>Pannavic Web</strong>
           <small>A calm, private desk</small>
@@ -86,15 +99,21 @@
   <main class="hub-view container view-animate" id="hubView">
     <section class="hub-hero reveal-item">
       <div class="hero-kicker">
-        <span>Pannavic Desktop &amp; Tablet</span>
+        <span>Private workspace &bull; any device</span>
       </div>
       <h1>Documents handled privately, <span class="gradient-span">right on your device.</span></h1>
       <p>
         Open PDFs, Word, and PowerPoint decks, compress to exact upload limits, convert dark slides for printing, redact permanently, and lock PDFs — zero server uploads.
+        Built for students and everyday document tasks on Windows, Android, Apple devices, and other modern browsers.
       </p>
     </section>
 
     <section class="hub-grid" id="hubToolGrid" aria-label="All Offline Tools">
+      <div class="hub-grid-heading">
+        <span class="hub-grid-eyebrow">YOUR OFFLINE WORKSPACE</span>
+        <h2>Choose what you need to do</h2>
+        <p>Pick a tool to get started. Your files stay on this device.</p>
+      </div>
       <button class="hub-card reveal-item" data-tool="reader" type="button">
         <div class="hub-icon ic-blue">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
@@ -128,6 +147,22 @@
         <span class="hub-tag">Save Printer Ink</span>
       </button>
 
+      <button class="hub-card reveal-item" data-tool="convert" type="button">
+        <div class="hub-icon ic-teal">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></svg>
+        </div>
+        <div class="hub-card-body">
+          <h3>Office &amp; Format to PDF</h3>
+          <p>Convert Word (.docx), PowerPoint (.pptx), Excel (.xlsx / .csv), and photos to PDF — or export PDF pages as JPG/PNG.</p>
+        </div>
+        <span class="hub-tag">Office &rarr; PDF</span>
+      </button>
+
+      <div class="hub-grid-heading hub-grid-heading-secondary">
+        <span class="hub-grid-eyebrow">PREPARE &amp; SHARE</span>
+        <h2>Organize, convert, and protect</h2>
+        <p>Make files easier to submit, print, or send to someone else.</p>
+      </div>
       <button class="hub-card reveal-item" data-tool="idcard" type="button">
         <div class="hub-icon ic-orange">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>
@@ -148,17 +183,6 @@
           <p>Drag blackout boxes directly via cursor, touch, or stylus. Permanently removes underlying text so it cannot be copied.</p>
         </div>
         <span class="hub-tag">+ Corner Stamp</span>
-      </button>
-
-      <button class="hub-card reveal-item" data-tool="convert" type="button">
-        <div class="hub-icon ic-teal">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></svg>
-        </div>
-        <div class="hub-card-body">
-          <h3>Office &amp; Format to PDF</h3>
-          <p>Convert Word (.docx), PowerPoint (.pptx), Excel (.xlsx / .csv), and photos to PDF — or export PDF pages as JPG/PNG.</p>
-        </div>
-        <span class="hub-tag">Office &rarr; PDF</span>
       </button>
 
       <button class="hub-card reveal-item" data-tool="organize" type="button">
@@ -183,22 +207,38 @@
         <span class="hub-tag">Visual Diff</span>
       </button>
 
+      <div class="hub-grid-heading hub-grid-heading-secondary">
+        <span class="hub-grid-eyebrow">PRIVACY &amp; APPLE FILES</span>
+        <h2>Stay private across your devices</h2>
+        <p>Verify, secure, and convert files without sending them online.</p>
+      </div>
       <button class="hub-card reveal-item" data-tool="integrity" type="button">
         <div class="hub-icon ic-emerald">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
         </div>
         <div class="hub-card-body">
-          <h3>Lock PDF, Scrub &amp; Verify</h3>
-          <p>Add or remove standard PDF passwords (<code>_locked.pdf</code>), erase hidden author/camera tags, and verify SHA-256.</p>
+          <h3>AES-256 PDF Lock, Scrub &amp; Verify</h3>
+          <p>Password-protect PDFs locally with standard AES-256 encryption, turn photos into protected PDFs, unlock existing protected PDFs, flatten hidden content, remove image metadata, and verify SHA-256.</p>
         </div>
-        <span class="hub-tag">Standard PDF Lock</span>
+        <span class="hub-tag">Standard AES-256 PDF</span>
+      </button>
+
+      <button class="hub-card reveal-item" data-tool="apple" type="button">
+        <div class="hub-icon ic-pink">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20.5c-4.5-2.3-7-5.7-7-10.1A5.2 5.2 0 0 1 10 5.2c.8 0 1.5.2 2 .5.5-.3 1.2-.5 2-.5a5.2 5.2 0 0 1 5 5.2c0 4.4-2.5 7.8-7 10.1z"/><path d="M12 5.7c-.4-2 1-3.7 3-4.2.4 2-1.1 3.8-3 4.2z"/></svg>
+        </div>
+        <div class="hub-card-body">
+          <h3>Apple Quick Convert</h3>
+          <p>Convert HEIC/HEIF photos and MOV/M4V first frames to PDF/JPG/PNG. Extract embedded PDF previews from compatible Pages, Numbers, and Keynote files locally.</p>
+        </div>
+        <span class="hub-tag">HEIC • MOV • Apple Devices</span>
       </button>
     </section>
 
     <!-- Non-intrusive Companion Card for Android App -->
     <aside class="companion-promo reveal-item" id="androidPromoBanner" aria-label="Pannavic for Android">
       <div class="promo-left">
-        <img src="favicon.svg" alt="Pannavic Android Logo" width="46" height="46" draggable="false" />
+        <img class="brand-logo promo-logo" src="favicon.svg" alt="Pannavic Web logo" width="52" height="52" draggable="false" />
         <div>
           <span class="promo-badge">ANDROID COMPANION &bull; HARDWARE VAULT</span>
           <h3>Carry a Private Vault, Decoy PIN &amp; Offline OCR in Your Pocket</h3>
@@ -227,9 +267,21 @@
           <span class="ram-label">Low-RAM Mode</span>
           <input class="ios-switch" id="lowRamToggle" type="checkbox" />
         </label>
+        <button class="action-chip reader-fullscreen-btn" id="readerFullscreenBtn" type="button" title="Enter Full Screen" aria-label="Enter Full Screen" hidden>
+          &#x26F6; Full Screen
+        </button>
         <label class="action-chip" id="changeFileChip" for="primaryFileInput" hidden>+ Open File</label>
         <button class="action-chip" id="clearSessionBtn" type="button" hidden>Clear</button>
       </div>
+    </div>
+
+    <div class="work-progress" id="workProgress" role="status" aria-live="polite" hidden>
+      <div class="work-progress-copy">
+        <span class="work-progress-indicator" aria-hidden="true"></span>
+        <span class="work-progress-label" id="workProgressLabel">Working locally...</span>
+        <span class="work-progress-local">On this device</span>
+      </div>
+      <div class="work-progress-track" aria-hidden="true"><span></span></div>
     </div>
 
     <div class="studio-columns empty-mode" id="studioColumns">
@@ -273,14 +325,14 @@
     <div class="container footer-grid">
       <div class="footer-brand-col">
         <div class="brand-btn" style="cursor:default;">
-          <img src="favicon.svg" alt="Pannavic official logo" width="32" height="32" draggable="false" />
+          <img class="brand-logo footer-logo" src="favicon.svg" alt="Pannavic Web logo" width="40" height="40" draggable="false" />
           <span class="brand-text">
             <strong>Pannavic Web</strong>
             <small>A calm, private desk</small>
           </span>
         </div>
         <p class="footer-desc">
-          Offline document workbench for Desktop, iPad, and Mobile browsers. Zero cloud servers, zero tracking, zero ads.
+          Offline document tools for modern browsers on Windows, Android, Apple devices, and more. Your files stay on this device.
         </p>
       </div>
 
@@ -302,7 +354,8 @@
 
       <div class="footer-col">
         <h4>Privacy &amp; Mobile</h4>
-        <button class="footer-link-btn" data-tool="integrity" type="button">File Lock &amp; SHA-256</button>
+        <button class="footer-link-btn" data-tool="integrity" type="button">AES-256 PDF Lock &amp; SHA-256</button>
+        <button class="footer-link-btn" data-tool="apple" type="button">Apple Quick Convert</button>
         <a href="https://pannavic.pages.dev" target="_blank" rel="noopener">Android App (Private Vault)</a>
         <a href="https://pannavic.pages.dev#legal" target="_blank" rel="noopener">Privacy &amp; Legal Charter</a>
       </div>
@@ -322,7 +375,7 @@
   </div>
 
   <div class="pw-modal-backdrop" id="pdfPwModal" role="dialog" aria-modal="true" aria-labelledby="pwModalTitle" hidden>
-    <div class="pw-modal-card">
+    <div class="pw-modal-card" role="document" tabindex="-1">
       <h3 id="pwModalTitle">Password-Protected PDF</h3>
       <p id="pwModalFile" class="pw-modal-sub"></p>
       <div class="pw-input-row">
@@ -338,7 +391,7 @@
   </div>
 
   <div class="pw-modal-backdrop" id="saveRenameModal" role="dialog" aria-modal="true" aria-labelledby="saveRenameTitle" hidden>
-    <div class="pw-modal-card">
+    <div class="pw-modal-card" role="document" tabindex="-1">
       <h3 id="saveRenameTitle">Save &amp; Rename File</h3>
       <p id="saveRenameSub" class="pw-modal-sub"></p>
       <div class="pw-input-row">

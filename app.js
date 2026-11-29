@@ -87,6 +87,11 @@ async function ensurePdfLib() {
   return _pdfLibPromise;
 }
 
+async function createQpdfEngine() {
+  const { createQpdf } = await import("./vendor/qpdf/dist/index.js");
+  return createQpdf();
+}
+
 // ---------------- Theme Dropdown (Auto System | Light | Dark) & Service Worker ----------------
 const root = document.documentElement;
 const systemMedia = window.matchMedia("(prefers-color-scheme: dark)");
@@ -144,9 +149,75 @@ document.addEventListener("click", (e) => {
 });
 
 const offlineText = document.getElementById("offlineStatusText");
+const updateNotice = document.getElementById("updateNotice");
+const applyUpdateBtn = document.getElementById("applyUpdateBtn");
+const dismissUpdateBtn = document.getElementById("dismissUpdateBtn");
+let updateAvailable = false;
+let updateAutoRefreshTimer = null;
+let updateAutoRefreshDeadline = 0;
+
+function stopDeferredUpdateRefresh() {
+  if (updateAutoRefreshTimer !== null) {
+    clearTimeout(updateAutoRefreshTimer);
+    updateAutoRefreshTimer = null;
+  }
+  updateAutoRefreshDeadline = 0;
+}
+
+function attemptDeferredUpdateRefresh() {
+  updateAutoRefreshTimer = null;
+  const remaining = updateAutoRefreshDeadline - Date.now();
+  if (remaining > 0) {
+    updateAutoRefreshTimer = setTimeout(
+      attemptDeferredUpdateRefresh,
+      remaining,
+    );
+    return;
+  }
+
+  const hasLocalWork =
+    state.files.length > 0 ||
+    state.orgPages.length > 0 ||
+    state.idFront ||
+    state.idBack ||
+    state.compareA ||
+    state.compareB;
+  const hasOpenDialog = Boolean(
+    document.querySelector(".pw-modal-backdrop:not([hidden])"),
+  );
+  const isProcessing = studioView?.getAttribute("aria-busy") === "true";
+  if (hasLocalWork || hasOpenDialog || isProcessing) {
+    updateAutoRefreshTimer = setTimeout(
+      attemptDeferredUpdateRefresh,
+      60 * 1000,
+    );
+    return;
+  }
+
+  stopDeferredUpdateRefresh();
+  window.location.reload();
+}
+
+applyUpdateBtn?.addEventListener("click", () => {
+  stopDeferredUpdateRefresh();
+  applyUpdateBtn.disabled = true;
+  applyUpdateBtn.textContent = "Refreshing...";
+  window.location.reload();
+});
+dismissUpdateBtn?.addEventListener("click", () => {
+  if (updateNotice) updateNotice.hidden = true;
+  updateAutoRefreshDeadline = Date.now() + 3 * 60 * 60 * 1000;
+  updateAutoRefreshTimer = setTimeout(
+    attemptDeferredUpdateRefresh,
+    3 * 60 * 60 * 1000,
+  );
+});
+
 function refreshConnectionBanner() {
   if (!offlineText) return;
-  if (!navigator.onLine) {
+  if (updateAvailable) {
+    offlineText.textContent = "Update Ready";
+  } else if (!navigator.onLine) {
     offlineText.textContent = "Offline";
   } else if (
     "serviceWorker" in navigator &&
@@ -185,12 +256,15 @@ if ("serviceWorker" in navigator) {
       if (offlineText) offlineText.textContent = "Local";
     });
 
-  // reload once when a new version takes over
+  // Inform the user when a new version is ready instead of interrupting active work.
   let refreshing = false;
   navigator.serviceWorker.addEventListener("controllerchange", () => {
     if (!hadController || refreshing) return;
     refreshing = true;
-    window.location.reload();
+    updateAvailable = true;
+    if (updateNotice) updateNotice.hidden = false;
+    refreshConnectionBanner();
+    setStatus("A new Pannavic version is ready. Refresh to finish updating.");
   });
 }
 refreshConnectionBanner();
@@ -334,8 +408,31 @@ document.querySelectorAll("[data-tool]").forEach((btn) => {
 document.querySelector('[data-view="hub"]')?.addEventListener("click", openHub);
 
 window.addEventListener("keydown", (e) => {
+  if (document.fullscreenElement) return;
   if (e.key === "Escape" && studioView && !studioView.hidden) {
-    openHub();
+    const openModal = document.querySelector(".pw-modal-backdrop:not([hidden])");
+    if (openModal) {
+      const cancelButton = openModal.querySelector(".btn-secondary, #pwModalCancel");
+      cancelButton?.click();
+    } else {
+      openHub();
+    }
+  }
+  if (e.key === "Tab") {
+    const openModal = document.querySelector(".pw-modal-backdrop:not([hidden])");
+    if (openModal) {
+      const focusable = Array.from(openModal.querySelectorAll("button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex='-1'])"));
+      if (!focusable.length) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
+      }
+    }
   }
 });
 
@@ -368,6 +465,7 @@ const state = {
   compareB: null,
   comparePage: 1,
   compareShowDiff: true,
+  appleExportFormat: "jpg",
 };
 
 if (lowRamToggle) {
@@ -387,6 +485,8 @@ const inspectorBody = document.getElementById("inspectorBody");
 const inspectorTitle = document.getElementById("inspectorTitle");
 const toolHeading = document.getElementById("toolHeading");
 const actionStatus = document.getElementById("actionStatus");
+const workProgress = document.getElementById("workProgress");
+const workProgressLabel = document.getElementById("workProgressLabel");
 const primaryInput = document.getElementById("primaryFileInput");
 const primaryDropZone = document.getElementById("primaryDropZone");
 const dropTitle = document.getElementById("dropTitle");
@@ -394,6 +494,13 @@ const dropSubtitle = document.getElementById("dropSubtitle");
 
 function setStatus(msg) {
   if (actionStatus) actionStatus.textContent = msg;
+  const isBusy =
+    /^(Reading \d+ file|Preparing Apple file|Running offline binary search|Rendering (?:reader )?page|Compressing \(|Filtering page|Flattening redacted page|Assembling merged PDF|Converting .+ to PDF locally|Converting .+ slides to PDF locally|Saving marked PDF offline|Encrypting PDF|Unlocking PDF|Wrapping photo|Creating self-opening|Indexing presentation)/i.test(
+      msg,
+    );
+  if (workProgress) workProgress.hidden = !isBusy;
+  if (workProgressLabel && isBusy) workProgressLabel.textContent = msg;
+  if (studioView) studioView.setAttribute("aria-busy", String(isBusy));
 }
 
 function escapeHtml(s) {
@@ -458,6 +565,12 @@ function assertSafeDocumentBytes(bytes, fileName = "") {
     throw new Error(`"${fileName}" does not have a valid %PDF- header.`);
   }
   if (
+    /\.(pages|numbers|key|keynote)$/i.test(lower) &&
+    !(b0 === 0x50 && b1 === 0x4b)
+  ) {
+    throw new Error(`"${fileName}" is not a valid Apple iWork package.`);
+  }
+  if (
     /\.(docx|pptx|xlsx|xlsm)$/i.test(lower) &&
     !(b0 === 0x50 && b1 === 0x4b)
   ) {
@@ -495,6 +608,47 @@ function fmtSize(bytes) {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function showToolResult({
+  title,
+  message,
+  filename,
+  size,
+  details = "",
+  originalSize = null,
+  targetBytes = null,
+  backLabel = "",
+  onBack = null,
+}) {
+  const targetMet = targetBytes === null || size <= targetBytes;
+  const warning = !targetMet;
+  workspaceStage.innerHTML = `
+    <section class="tool-result-card ${warning ? "is-warning" : "is-success"}" aria-live="polite">
+      <span class="tool-result-eyebrow">${warning ? "BEST RESULT" : "EXPORT READY"}</span>
+      <h3>${escapeHtml(title)}</h3>
+      <p>${escapeHtml(message)}</p>
+      ${
+        originalSize === null
+          ? ""
+          : `<div class="tool-result-size-comparison">
+              <div><span>Original</span><strong>${fmtSize(originalSize)}</strong></div>
+              <span aria-hidden="true">→</span>
+              <div><span>Result</span><strong>${fmtSize(size)}</strong></div>
+            </div>`
+      }
+      <div class="tool-result-file">
+        <div><span>File</span><strong>${escapeHtml(filename)}</strong></div>
+        <div><span>Size</span><strong>${fmtSize(size)}</strong></div>
+        ${details ? `<div><span>Details</span><strong>${escapeHtml(details)}</strong></div>` : ""}
+      </div>
+      <p class="tool-result-download">Your browser has been asked to download this file.</p>
+      ${onBack ? `<button class="btn-secondary tool-result-back" id="toolResultBackBtn" type="button">${escapeHtml(backLabel || "Back to editing")}</button>` : ""}
+    </section>`;
+  if (onBack)
+    document
+      .getElementById("toolResultBackBtn")
+      ?.addEventListener("click", onBack, { once: true });
 }
 
 function yieldUi() {
@@ -869,295 +1023,6 @@ function applyCanvasPrintFilter(ctx, width, height, mode) {
   return Math.round((inkSum * 10000) / Math.max(1, width * height * 255)) / 100;
 }
 
-// ---------------- Standard PDF 1.4 Password Encryption (RC4-128, opens natively on Desktop/Mobile) ----------------
-function pdfMd5(bytes) {
-  if (wasmCore) {
-    try {
-      return wasmCore.md5(bytes);
-    } catch {}
-  }
-  const K = new Int32Array([
-    -680876936, -389564586, 606105819, -1044525330, -176418897, 1200080426,
-    -1473231341, -45705983, 1770035416, -1958414417, -42063, -1990404162,
-    1804603682, -40341101, -1502002290, 1236535329, -165796510, -1069501632,
-    643717713, -373897302, -701558691, 38016083, -660478335, -405537848,
-    568446438, -1019803690, -187363961, 1163531501, -1444681467, -51403784,
-    1735328473, -1926607734, -378558, -2022574463, 1839030562, -35309556,
-    -1530992060, 1272893353, -155497632, -1094730640, 681279174, -358537222,
-    -722521979, 76029189, -640364487, -421815835, 530742520, -995338651,
-    -198630844, 1126891415, -1416354905, -57434055, 1700485571, -1894986606,
-    -1051523, -2054922799, 1873313359, -30611744, -1560198380, 1309151649,
-    -145523070, -1120210379, 718787259, -343485551,
-  ]);
-  const S = [
-    7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 5, 9, 14, 20, 5,
-    9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11,
-    16, 23, 4, 11, 16, 23, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10,
-    15, 21,
-  ];
-  const bitLen = bytes.length * 8;
-  const padLen = ((bytes.length + 8) >> 6) * 64 + 64;
-  const buf = new Uint8Array(padLen);
-  buf.set(bytes);
-  buf[bytes.length] = 0x80;
-  const dv = new DataView(buf.buffer);
-  dv.setUint32(padLen - 8, bitLen >>> 0, true);
-  dv.setUint32(padLen - 4, Math.floor(bitLen / 0x100000000), true);
-  let a0 = 0x67452301 | 0,
-    b0 = 0xefcdab89 | 0,
-    c0 = 0x98badcfe | 0,
-    d0 = 0x10325476 | 0;
-  for (let i = 0; i < padLen; i += 64) {
-    let A = a0,
-      B = b0,
-      C = c0,
-      D = d0;
-    const M = new Int32Array(16);
-    for (let j = 0; j < 16; j++) M[j] = dv.getInt32(i + j * 4, true);
-    for (let j = 0; j < 64; j++) {
-      let F, g;
-      if (j < 16) {
-        F = (B & C) | (~B & D);
-        g = j;
-      } else if (j < 32) {
-        F = (D & B) | (~D & C);
-        g = (5 * j + 1) & 15;
-      } else if (j < 48) {
-        F = B ^ C ^ D;
-        g = (3 * j + 5) & 15;
-      } else {
-        F = C ^ (B | ~D);
-        g = (7 * j) & 15;
-      }
-      F = (F + A + K[j] + M[g]) | 0;
-      A = D;
-      D = C;
-      C = B;
-      B = (B + ((F << S[j]) | (F >>> (32 - S[j])))) | 0;
-    }
-    a0 = (a0 + A) | 0;
-    b0 = (b0 + B) | 0;
-    c0 = (c0 + C) | 0;
-    d0 = (d0 + D) | 0;
-  }
-  const out = new Uint8Array(16);
-  const odv = new DataView(out.buffer);
-  odv.setInt32(0, a0, true);
-  odv.setInt32(4, b0, true);
-  odv.setInt32(8, c0, true);
-  odv.setInt32(12, d0, true);
-  return out;
-}
-
-function pdfRc4(key, data) {
-  if (wasmCore) {
-    try {
-      return wasmCore.rc4(key, data);
-    } catch {}
-  }
-  const s = new Uint8Array(256);
-  for (let i = 0; i < 256; i++) s[i] = i;
-  let j = 0;
-  for (let i = 0; i < 256; i++) {
-    j = (j + s[i] + key[i % key.length]) & 255;
-    const t = s[i];
-    s[i] = s[j];
-    s[j] = t;
-  }
-  const out = new Uint8Array(data.length);
-  let i = 0;
-  j = 0;
-  for (let k = 0; k < data.length; k++) {
-    i = (i + 1) & 255;
-    j = (j + s[i]) & 255;
-    const t = s[i];
-    s[i] = s[j];
-    s[j] = t;
-    out[k] = data[k] ^ s[(s[i] + s[j]) & 255];
-  }
-  return out;
-}
-
-const PDF_ENC_PAD = new Uint8Array([
-  0x28, 0xbf, 0x4e, 0x5e, 0x4e, 0x75, 0x8a, 0x41, 0x64, 0x00, 0x4e, 0x56, 0xff,
-  0xfa, 0x01, 0x08, 0x2e, 0x2e, 0x00, 0xb6, 0xd0, 0x68, 0x3e, 0x80, 0x2f, 0x0c,
-  0xa9, 0xfe, 0x64, 0x53, 0x69, 0x7a,
-]);
-
-function padPdfPass(pw) {
-  const raw = new TextEncoder().encode(pw);
-  const out = new Uint8Array(32);
-  const take = Math.min(32, raw.length);
-  out.set(raw.subarray(0, take), 0);
-  if (take < 32) out.set(PDF_ENC_PAD.subarray(0, 32 - take), take);
-  return out;
-}
-
-function bytesToHexUpper(bytes) {
-  return Array.from(bytes)
-    .map((b) => b.toString(16).padStart(2, "0").toUpperCase())
-    .join("");
-}
-
-function pdfObjKey(encKey, objNum, genNum) {
-  const buf = new Uint8Array(encKey.length + 5);
-  buf.set(encKey, 0);
-  buf[encKey.length] = objNum & 0xff;
-  buf[encKey.length + 1] = (objNum >> 8) & 0xff;
-  buf[encKey.length + 2] = (objNum >> 16) & 0xff;
-  buf[encKey.length + 3] = genNum & 0xff;
-  buf[encKey.length + 4] = (genNum >> 8) & 0xff;
-  return pdfMd5(buf).subarray(0, 16);
-}
-
-function encryptPdfObj(obj, objKey) {
-  if (obj instanceof PDFRawStream) {
-    obj.contents = pdfRc4(objKey, obj.contents);
-    encryptPdfObj(obj.dict, objKey);
-  } else if (obj instanceof PDFDict) {
-    for (const [k, v] of obj.entries()) {
-      if (v instanceof PDFString || v instanceof PDFHexString) {
-        obj.set(
-          k,
-          PDFHexString.of(bytesToHexUpper(pdfRc4(objKey, v.asBytes()))),
-        );
-      } else {
-        encryptPdfObj(v, objKey);
-      }
-    }
-  } else if (obj instanceof PDFArray) {
-    for (let i = 0; i < obj.size(); i++) {
-      const v = obj.get(i);
-      if (v instanceof PDFString || v instanceof PDFHexString) {
-        obj.set(
-          i,
-          PDFHexString.of(bytesToHexUpper(pdfRc4(objKey, v.asBytes()))),
-        );
-      } else {
-        encryptPdfObj(v, objKey);
-      }
-    }
-  }
-}
-
-async function lockPdfWithPassword(srcBytes, userPw) {
-  await ensurePdfLib();
-  await ensureWasmCore();
-  const doc = await PDFDocument.load(srcBytes, { ignoreEncryption: true });
-  const fileId = crypto.getRandomValues(new Uint8Array(16));
-  const P = -4;
-
-  const ownerSeed = padPdfPass(userPw + "_owner");
-  let oKey;
-  if (wasmCore) {
-    oKey = wasmCore.md5Iter50(ownerSeed, ownerSeed.length, 16);
-  } else {
-    let oHash = pdfMd5(ownerSeed);
-    for (let i = 0; i < 50; i++) oHash = pdfMd5(oHash);
-    oKey = oHash.subarray(0, 16);
-  }
-  let O = pdfRc4(oKey, padPdfPass(userPw));
-  for (let i = 1; i <= 19; i++)
-    O = pdfRc4(
-      oKey.map((b) => b ^ i),
-      O,
-    );
-
-  const pBytes = new Uint8Array(4);
-  new DataView(pBytes.buffer).setInt32(0, P, true);
-  const seed = new Uint8Array(32 + 32 + 4 + 16);
-  seed.set(padPdfPass(userPw), 0);
-  seed.set(O, 32);
-  seed.set(pBytes, 64);
-  seed.set(fileId, 68);
-  let encKey;
-  if (wasmCore) {
-    encKey = wasmCore.md5Iter50(seed, seed.length, 16);
-  } else {
-    encKey = pdfMd5(seed);
-    for (let i = 0; i < 50; i++) encKey = pdfMd5(encKey.subarray(0, 16));
-    encKey = encKey.subarray(0, 16);
-  }
-
-  const uSeed = new Uint8Array(32 + 16);
-  uSeed.set(PDF_ENC_PAD, 0);
-  uSeed.set(fileId, 32);
-  let U = pdfRc4(encKey, pdfMd5(uSeed));
-  for (let i = 1; i <= 19; i++)
-    U = pdfRc4(
-      encKey.map((b) => b ^ i),
-      U,
-    );
-  const fullU = new Uint8Array(32);
-  fullU.set(U, 0);
-
-  for (const [ref, pdfObj] of doc.context.enumerateIndirectObjects()) {
-    encryptPdfObj(
-      pdfObj,
-      pdfObjKey(encKey, ref.objectNumber, ref.generationNumber),
-    );
-  }
-
-  const encryptDict = doc.context.obj({
-    Filter: PDFName.of("Standard"),
-    V: PDFNumber.of(2),
-    R: PDFNumber.of(3),
-    Length: PDFNumber.of(128),
-    P: PDFNumber.of(P),
-    O: PDFHexString.of(bytesToHexUpper(O)),
-    U: PDFHexString.of(bytesToHexUpper(fullU)),
-  });
-  doc.context.trailerInfo.Encrypt = doc.context.register(encryptDict);
-  const idHex = PDFHexString.of(bytesToHexUpper(fileId));
-  doc.context.trailerInfo.ID = doc.context.obj([idHex, idHex]);
-  const lockedOut = await doc.save({ useObjectStreams: false });
-  oKey.fill(0);
-  encKey.fill(0);
-  try {
-    wasmCore?.reset(true);
-  } catch {}
-  return lockedOut;
-}
-
-async function buildSelfOpeningEncryptedHtml(
-  plainBytes,
-  originalName,
-  passphrase,
-) {
-  const salt = crypto.getRandomValues(new Uint8Array(16));
-  const iv = crypto.getRandomValues(new Uint8Array(12));
-  const keyMat = await crypto.subtle.importKey(
-    "raw",
-    new TextEncoder().encode(passphrase),
-    "PBKDF2",
-    false,
-    ["deriveKey"],
-  );
-  const aesKey = await crypto.subtle.deriveKey(
-    { name: "PBKDF2", salt, iterations: 600000, hash: "SHA-256" },
-    keyMat,
-    { name: "AES-GCM", length: 256 },
-    false,
-    ["encrypt"],
-  );
-  const cipher = new Uint8Array(
-    await crypto.subtle.encrypt({ name: "AES-GCM", iv }, aesKey, plainBytes),
-  );
-  const toB64 = (arr) => {
-    let bin = "";
-    for (let i = 0; i < arr.length; i += 8192) {
-      bin += String.fromCharCode(...arr.subarray(i, i + 8192));
-    }
-    return btoa(bin);
-  };
-  const safeName = safeDownloadName(originalName, "locked_file");
-  const safeJsonName = JSON.stringify(safeName).replace(
-    /[<>&\/]/g,
-    (c) => ({ "<": "\\u003c", ">": "\\u003e", "&": "\\u0026", "/": "\\/" })[c],
-  );
-  return `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline';"><title>Unlock ${escapeHtml(safeName)}</title><style>body{font-family:system-ui,sans-serif;background:#0b101b;color:#f1f5f9;display:grid;place-items:center;min-height:100vh;margin:0;padding:20px}.box{max-width:420px;width:100%;background:#131b2c;border:1px solid rgba(255,255,255,.12);border-radius:18px;padding:26px}input,button{width:100%;padding:12px;border-radius:10px;border:1px solid rgba(255,255,255,.15);margin-top:10px;font:inherit}input{background:#090d16;color:#fff}button{background:#0a66ff;color:#fff;font-weight:700;border:0;cursor:pointer}#err{color:#f87171;font-size:13px;margin-top:8px}</style></head><body><div class="box"><h2 style="margin:0 0 6px">Locked File: ${escapeHtml(safeName)}</h2><p style="margin:0;color:#94a3b8;font-size:13px">Protected with offline AES-256-GCM encryption. Enter password to unlock on this device.</p><input id="pw" type="password" placeholder="Enter password..." autofocus><button id="btn">Unlock &amp; Save Original File</button><div id="err"></div></div><script>const S="${toB64(salt)}",I="${toB64(iv)}",D="${toB64(cipher)}",N=${safeJsonName};const fb=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));document.getElementById("btn").onclick=async()=>{try{document.getElementById("err").textContent="";const km=await crypto.subtle.importKey("raw",new TextEncoder().encode(document.getElementById("pw").value),"PBKDF2",false,["deriveKey"]);const k=await crypto.subtle.deriveKey({name:"PBKDF2",salt:fb(S),iterations:600000,hash:"SHA-256"},km,{name:"AES-GCM",length:256},false,["decrypt"]);const pt=await crypto.subtle.decrypt({name:"AES-GCM",iv:fb(I)},k,fb(D));const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([pt],{type:"application/octet-stream"}));a.download=N;a.click()}catch{document.getElementById("err").textContent="Incorrect password."}};<\/script></body></html>`;
-}
-
 // ---------------- Lazy ZIP + ZIP64 + Visual DOCX / PPTX / XLSX Engine ----------------
 const MAX_ZIP_ENTRIES = 10000;
 const MAX_ZIP_ENTRY_BYTES = 80 * 1024 * 1024;
@@ -1310,7 +1175,7 @@ async function decodeZipEntryBytes(bytes, entry) {
   return null;
 }
 
-async function extractZipArchive(bytes, includeMedia = true) {
+async function extractZipArchive(bytes, includeMedia = true, includePdf = false) {
   const index = indexZipCentralDirectory(bytes);
   const xml = {};
   const bin = {};
@@ -1318,7 +1183,8 @@ async function extractZipArchive(bytes, includeMedia = true) {
     const isXmlLike = entryName.endsWith(".xml") || entryName.endsWith(".rels");
     const isMedia =
       includeMedia && /\.(png|jpe?g|gif|webp|bmp|svg)$/i.test(entryName);
-    if (!isXmlLike && !isMedia) continue;
+    const isPdf = includePdf && /\.pdf$/i.test(entryName);
+    if (!isXmlLike && !isMedia && !isPdf) continue;
     const decoded = await decodeZipEntryBytes(bytes, entry);
     if (!decoded) continue;
     if (isXmlLike) xml[entryName] = new TextDecoder().decode(decoded);
@@ -2691,7 +2557,7 @@ const TOOL_META = {
     title: "Interactive Document Reader",
     insTitle: "Reader & Cursor Mode",
     accept:
-      ".pdf,image/*,.docx,.pptx,.xlsx,.xlsm,.xls,.txt,.md,.csv,.json,.log",
+        ".pdf,image/*,.docx,.pptx,.xlsx,.xlsm,.xls,.pages,.numbers,.key,.keynote,.txt,.md,.csv,.json,.log",
     multiple: false,
     dropTitle:
       "Drop a PDF, Word (.docx), PowerPoint (.pptx), Excel (.xlsx), CSV, Text, or Photo",
@@ -2741,16 +2607,16 @@ const TOOL_META = {
     multiple: false,
     dropTitle: "Drop a PDF to Redact Sensitive Details",
     dropSub:
-      "Drag boxes over IDs/numbers with mouse, touch, or stylus. Pixels are destroyed permanently.",
+      "Choose a PDF, mark sensitive areas, review pages, then flatten and download a redacted copy.",
   },
   organize: {
     title: "Merge, Split & Rotate",
-    insTitle: "Export Merged / Split PDF",
+    insTitle: "Review & Export",
     accept: ".pdf,image/*",
     multiple: true,
     dropTitle: "Drop Multiple PDFs and/or Photos Together",
     dropSub:
-      "Reorder, rotate, delete, or split mixed documents in one offline grid.",
+      "Add PDFs or photos, arrange the pages, then export one merged PDF offline.",
   },
   compare: {
     title: "Side-by-Side PDF Compare",
@@ -2761,13 +2627,22 @@ const TOOL_META = {
     dropSub: "Inspect page changes and pixel diffs locally with zero uploads.",
   },
   integrity: {
-    title: "Lock PDF, Scrub & Verify",
+    title: "AES-256 PDF Lock, Scrub & Verify",
     insTitle: "Password & Metadata",
     accept: ".pdf,image/*,*/*",
     multiple: false,
     dropTitle: "Drop Any PDF, Photo, or Document",
     dropSub:
-      "Lock/unlock standard password-protected PDFs (.pdf), strip metadata/EXIF, or verify SHA-256.",
+      "Create standard AES-256 password-protected PDFs from PDFs or photos, unlock existing password-protected PDFs, flatten hidden PDF content, remove image metadata, or verify SHA-256.",
+  },
+  apple: {
+    title: "Apple Quick Convert",
+    insTitle: "Local Apple Export",
+    accept: ".heic,.heif,.mov,.m4v,.pages,.numbers,.key,.keynote,image/heic,image/heif,image/*,video/*",
+    multiple: false,
+    dropTitle: "Drop a HEIC, MOV, or Apple iWork File",
+    dropSub:
+      "Convert Apple photos, MOV frames, or embedded iWork PDF previews locally on Mac, iPhone, or iPad.",
   },
 };
 
@@ -3073,8 +2948,50 @@ const studioColumns = document.getElementById("studioColumns");
 const inspectorPanel = document.getElementById("inspectorPanel");
 const changeFileChip = document.getElementById("changeFileChip");
 const clearSessionBtn = document.getElementById("clearSessionBtn");
+const readerFullscreenBtn = document.getElementById("readerFullscreenBtn");
+let readerResizeTimer = null;
+let readerRenderGeneration = 0;
+
+window.addEventListener("resize", () => {
+  const readerFile = state.files[0];
+  if (
+    state.tool !== "reader" ||
+    !readerFile ||
+    !(readerFile.type === "application/pdf" || /\.pdf$/i.test(readerFile.name))
+  ) {
+    return;
+  }
+  clearTimeout(readerResizeTimer);
+  readerResizeTimer = setTimeout(() => renderReader(), 160);
+});
+
+readerFullscreenBtn?.addEventListener("click", async () => {
+  try {
+    if (document.fullscreenElement) {
+      await document.exitFullscreen();
+    } else {
+      await document.getElementById("studioView")?.requestFullscreen();
+    }
+  } catch {
+    setStatus("Full Screen is not supported or was blocked by this browser.");
+  }
+});
+
+document.addEventListener("fullscreenchange", () => {
+  if (!readerFullscreenBtn) return;
+  const active = Boolean(document.fullscreenElement);
+  readerFullscreenBtn.innerHTML = active
+    ? "&times; Exit Full Screen"
+    : "&#x26F6; Full Screen";
+  readerFullscreenBtn.title = active ? "Exit Full Screen" : "Enter Full Screen";
+  readerFullscreenBtn.setAttribute(
+    "aria-label",
+    active ? "Exit Full Screen" : "Enter Full Screen",
+  );
+});
 
 async function renderCurrentTool() {
+  if (state.tool !== "reader") readerRenderGeneration++;
   revokeTransientUrls();
   const meta = TOOL_META[state.tool];
   toolHeading.textContent = meta.title;
@@ -3090,6 +3007,10 @@ async function renderCurrentTool() {
     isSlotTool || state.files.length > 0 || state.orgPages.length > 0;
 
   studioColumns?.classList.toggle("empty-mode", !hasLoaded);
+  studioColumns?.classList.toggle(
+    "reader-mode",
+    state.tool === "reader" && hasLoaded,
+  );
   if (workspaceStage) workspaceStage.hidden = !hasLoaded;
   if (inspectorPanel) inspectorPanel.hidden = !hasLoaded;
   if (clearSessionBtn)
@@ -3102,8 +3023,15 @@ async function renderCurrentTool() {
       state.compareB
     );
   if (changeFileChip) changeFileChip.hidden = isSlotTool || !hasLoaded;
+  if (readerFullscreenBtn) {
+    readerFullscreenBtn.hidden = !(
+      state.tool === "reader" &&
+      state.files.length > 0 &&
+      document.fullscreenEnabled
+    );
+  }
   const sampleBtn = document.getElementById("loadSampleBtn");
-  if (sampleBtn) sampleBtn.hidden = state.tool === "organize";
+  if (sampleBtn) sampleBtn.hidden = state.tool !== "reader";
 
   if (isSlotTool) {
     primaryDropZone.hidden = true;
@@ -3127,13 +3055,189 @@ async function renderCurrentTool() {
   else if (state.tool === "organize") renderOrganize();
   else if (state.tool === "compare") await renderCompare();
   else if (state.tool === "integrity") await renderIntegrity();
+  else if (state.tool === "apple") await renderAppleConvert();
+}
+
+async function renderAppleConvert() {
+  const f = state.files[0];
+  const lower = f?.name.toLowerCase() || "";
+  const isHeic = lower.endsWith(".heic") ||
+    lower.endsWith(".heif") ||
+    f?.type === "image/heic" ||
+    f?.type === "image/heif";
+  const isVideo = lower.endsWith(".mov") ||
+    lower.endsWith(".m4v") ||
+    f?.type?.startsWith("video/");
+  const isIwork = /\.(pages|numbers|key|keynote)$/i.test(lower);
+  if (isIwork) state.appleExportFormat = "pdf";
+
+  inspectorBody.innerHTML = `
+    <div class="grouped-panel tool-file-summary">
+      <span class="section-cap">APPLE EXPORT</span>
+      <div class="stat-row"><span>Opened File</span><strong>${f ? escapeHtml(f.name) : "None"}</strong></div>
+      <div class="stat-row"><span>Type</span><strong>${isHeic ? "HEIC/HEIF Photo" : isVideo ? "MOV/M4V Video" : isIwork ? "Apple iWork document" : "Not selected"}</strong></div>
+    </div>
+    <div class="grouped-panel" style="margin-top:10px;">
+      <span class="section-cap">EXPORT FORMAT</span>
+      <div class="preset-row">
+        ${(isIwork
+          ? [["pdf", "PDF"]]
+          : [
+              ["jpg", "JPG"],
+              ["png", "PNG"],
+              ["pdf", "PDF"],
+            ]
+        ).map(([v, label]) => `<button class="chip-btn ${state.appleExportFormat === v ? "active" : ""}" data-apple-format="${v}" type="button">${label}</button>`).join("")}
+      </div>
+    </div>
+    ${f ? `<button class="btn-primary" id="appleExportBtn" style="margin-top:10px;" type="button">Convert Locally</button>` : ""}
+  `;
+
+  inspectorBody.querySelectorAll("[data-apple-format]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.appleExportFormat = btn.dataset.appleFormat;
+      renderAppleConvert();
+    });
+  });
+
+  if (!f) {
+    workspaceStage.innerHTML = `<p style="margin:0;color:var(--muted);">Drop a <strong>HEIC/HEIF photo, MOV/M4V video, or Apple iWork file</strong>: .pages, .numbers, or .key/.keynote. iWork exports use an embedded PDF preview when available.</p>`;
+  } else if (isIwork) {
+    workspaceStage.innerHTML = `
+      <div class="grouped-panel" style="max-width:620px;margin:auto;">
+        <span class="section-cap">OFFLINE IWORK TO PDF</span>
+        <p style="margin:6px 0 10px;"><strong>${escapeHtml(f.name)}</strong> is checked entirely inside your browser.</p>
+        <p style="margin:0;color:var(--muted);">Pannavic can extract an embedded Pages, Numbers, or Keynote PDF preview directly. If the package has no preview, it will not upload it or guess at conversion. Open it in Apple Pages, Numbers, or Keynote and export as PDF for guaranteed full fidelity.</p>
+        <div style="margin-top:10px;font-size:12px;color:var(--green);font-weight:700;">Zero uploads • RAM-only processing • No cloud</div>
+      </div>`;
+  } else {
+    workspaceStage.innerHTML = `<div style="display:grid;place-items:center;min-height:220px;color:var(--muted);"><div style="text-align:center;"><strong>Ready for local conversion</strong><br><span style="font-size:13px;">Output: ${escapeHtml(state.appleExportFormat.toUpperCase())}</span></div></div>`;
+  }
+
+  document.getElementById("appleExportBtn")?.addEventListener("click", async () => {
+    setStatus("Preparing Apple file locally...");
+    try {
+      if (isIwork) {
+        const archive = await extractZipArchive(f.bytes, false, true);
+        const pdfEntries = Object.entries(archive.bin)
+          .filter(([name, bytes]) =>
+            /\.pdf$/i.test(name) &&
+            bytes.length >= 5 &&
+            String.fromCharCode(...bytes.slice(0, 5)) === "%PDF-",
+          )
+          .sort(([nameA], [nameB]) => {
+            const score = (name) =>
+              /preview|quicklook/i.test(name) ? 0 :
+              /pdf/i.test(name) ? 1 : 2;
+            return score(nameA) - score(nameB);
+          });
+        if (!pdfEntries.length) {
+          throw new Error("No embedded PDF preview was found. This file cannot be converted fully offline in a browser. Open it in Pages, Numbers, or Keynote and choose Export > PDF, then upload the exported PDF here.");
+        }
+        const [pdfName, pdfBytes] = pdfEntries[0];
+        const baseName = f.name.replace(/\.[^.]+$/, "");
+        triggerDownload(pdfBytes, `${baseName}.pdf`, "application/pdf");
+        setStatus(`Saved ${baseName}.pdf locally (from ${pdfName}).`);
+        return;
+      }
+
+      let canvas;
+      if (isVideo) {
+        const url = URL.createObjectURL(new Blob([f.bytes], { type: f.type || "video/quicktime" }));
+        const video = document.createElement("video");
+        video.muted = true;
+        video.playsInline = true;
+        video.preload = "metadata";
+        await new Promise((resolve, reject) => {
+          video.onloadedmetadata = resolve;
+          video.onerror = () => reject(new Error("MOV/M4V preview is not supported by this browser."));
+          video.src = url;
+        });
+        await new Promise((resolve) => {
+          const seekTo = Math.min(0.1, Math.max(0, (video.duration || 1) * 0.001));
+          video.onseeked = resolve;
+          video.currentTime = seekTo;
+        });
+        canvas = document.createElement("canvas");
+        canvas.width = video.videoWidth;
+        canvas.height = video.videoHeight;
+        canvas.getContext("2d").drawImage(video, 0, 0, canvas.width, canvas.height);
+        URL.revokeObjectURL(url);
+      } else if (isHeic) {
+        const url = URL.createObjectURL(new Blob([f.bytes], { type: f.type || "image/heic" }));
+        const image = new Image();
+        await new Promise((resolve, reject) => {
+          image.onload = resolve;
+          image.onerror = () => reject(new Error("This browser cannot decode HEIC/HEIF. Open the file in macOS/iOS Photos and export as JPG first."));
+          image.src = url;
+        });
+        canvas = document.createElement("canvas");
+        canvas.width = image.naturalWidth;
+        canvas.height = image.naturalHeight;
+        canvas.getContext("2d").drawImage(image, 0, 0);
+        URL.revokeObjectURL(url);
+      } else {
+        throw new Error("Choose a HEIC/HEIF photo or MOV/M4V video.");
+      }
+
+      const baseName = f.name.replace(/\.[^.]+$/, "");
+      if (state.appleExportFormat === "pdf") {
+        await ensurePdfLib();
+        const out = await PDFDocument.create();
+        const jpg = await canvasToBlobBytes(canvas, "image/jpeg", 0.92);
+        const embedded = await out.embedJpg(jpg);
+        const page = out.addPage([embedded.width, embedded.height]);
+        page.drawImage(embedded, { x: 0, y: 0, width: embedded.width, height: embedded.height });
+        triggerDownload(await out.save(), `${baseName}.pdf`, "application/pdf");
+      } else {
+        const mime = state.appleExportFormat === "png" ? "image/png" : "image/jpeg";
+        const ext = state.appleExportFormat === "png" ? "png" : "jpg";
+        const bytes = await canvasToBlobBytes(canvas, mime, 0.92);
+        triggerDownload(bytes, `${baseName}.${ext}`, mime);
+      }
+      freeCanvas(canvas);
+      setStatus(`Converted ${f.name} locally as ${state.appleExportFormat.toUpperCase()}.`);
+    } catch (err) {
+      setStatus(err?.message || "Unable to convert this Apple file.");
+    }
+  });
 }
 
 // ---------------- 0A. Interactive Document Reader (PDF + DOCX + PPTX + CSV + IMG + Direct Cursor Ink/Pan) ----------------
 async function renderReader() {
+  const renderGeneration = ++readerRenderGeneration;
   const f = state.files[0];
   const lower = f ? f.name.toLowerCase() : "";
   const isPdf = f && (f.type === "application/pdf" || lower.endsWith(".pdf"));
+  const isIwork = f && /\.(pages|numbers|key|keynote)$/i.test(lower);
+  let iworkPreview = null;
+  if (isIwork) {
+    try {
+      const archive = await extractZipArchive(f.bytes, false, true);
+      const pdfEntries = Object.entries(archive.bin)
+        .filter(([name, bytes]) =>
+          /\.pdf$/i.test(name) &&
+          bytes.length >= 5 &&
+          String.fromCharCode(...bytes.slice(0, 5)) === "%PDF-",
+        )
+        .sort(([nameA], [nameB]) => {
+          const score = (name) =>
+            /preview|quicklook/i.test(name) ? 0 :
+            /pdf/i.test(name) ? 1 : 2;
+          return score(nameA) - score(nameB);
+        });
+      if (pdfEntries.length) {
+        iworkPreview = {
+          name: pdfEntries[0][0],
+          bytes: pdfEntries[0][1],
+          type: "application/pdf",
+        };
+      }
+    } catch {}
+  }
+  if (renderGeneration !== readerRenderGeneration) return;
+  const effectivePdf = isPdf || iworkPreview;
+  const pdfFile = iworkPreview || f;
   const isDocx = f && lower.endsWith(".docx");
   const isPptx = f && lower.endsWith(".pptx");
   const isXlsx = f && (lower.endsWith(".xlsx") || lower.endsWith(".xlsm"));
@@ -3142,7 +3246,7 @@ async function renderReader() {
   const isCsv = f && lower.endsWith(".csv");
   const isJson = f && lower.endsWith(".json");
   const isTextLike =
-    f && !isPdf && !isDocx && !isPptx && !isXlsx && !isLegacyXls && !isImg;
+    f && !isPdf && !isIwork && !isDocx && !isPptx && !isXlsx && !isLegacyXls && !isImg;
 
   state.readerCursorMode = state.readerCursorMode || "pan";
   state.readerStrokes = state.readerStrokes || {};
@@ -3150,54 +3254,11 @@ async function renderReader() {
   if (pillEl) pillEl.textContent = f ? fmtSize(f.bytes.length) : "Ready";
 
   inspectorBody.innerHTML = `
-    <div class="grouped-panel">
+    <div class="grouped-panel tool-file-summary">
       <span class="section-cap">DOCUMENT</span>
       <div class="stat-row"><span>Opened File</span><strong>${f ? escapeHtml(f.name) : "None"}</strong></div>
       <div class="stat-row"><span>Size</span><strong>${f ? fmtSize(f.bytes.length) : "—"}</strong></div>
     </div>
-    ${
-      isPdf
-        ? `
-      <div class="grouped-panel" style="margin-top:10px;">
-        <span class="section-cap">CURSOR INTERACTION</span>
-        <div class="preset-row">
-          <button class="chip-btn ${state.readerCursorMode === "pan" ? "active" : ""}" data-rcur="pan" type="button">Hand / Pan</button>
-          <button class="chip-btn ${state.readerCursorMode === "draw" ? "active" : ""}" data-rcur="draw" type="button">Freehand Ink</button>
-          <button class="chip-btn ${state.readerCursorMode === "hilite" ? "active" : ""}" data-rcur="hilite" type="button">Highlight</button>
-        </div>
-        <span class="section-cap" style="margin-top:4px;">PAGE TONE</span>
-        <div class="preset-row">
-          ${[
-            ["normal", "Normal"],
-            ["sepia", "Sepia"],
-            ["night", "Night"],
-          ]
-            .map(
-              ([t, l]) => `
-            <button class="chip-btn ${state.readerTone === t ? "active" : ""}" data-rtone="${t}" type="button">${l}</button>
-          `,
-            )
-            .join("")}
-        </div>
-        <span class="section-cap" style="margin-top:4px;">CRISP VECTOR ZOOM</span>
-        <div class="preset-row">
-          <button class="chip-btn" id="rdZoomOut" type="button">&minus;</button>
-          ${[0.85, 1.15, 1.5, 2.0]
-            .map(
-              (z) => `
-            <button class="chip-btn ${Math.abs(state.readerZoom - z) < 0.03 ? "active" : ""}" data-rzoom="${z}" type="button">${Math.round(z * 100)}%</button>
-          `,
-            )
-            .join("")}
-          <button class="chip-btn" id="rdZoomIn" type="button">+</button>
-        </div>
-      </div>
-      <button class="btn-primary" id="saveAnnotatedPdfBtn" style="margin-top:10px;" type="button">Save Marked PDF</button>
-      <button class="btn-secondary" id="extractPageTxtBtn" style="margin-top:8px;" type="button">Extract Page Text</button>
-      <button class="btn-secondary" id="clearInkBtn" style="margin-top:6px;" type="button">Clear Ink on Page</button>
-    `
-        : ""
-    }
     ${
       isDocx || isPptx || isXlsx || isLegacyXls || isCsv || isTextLike
         ? `
@@ -3207,49 +3268,27 @@ async function renderReader() {
     }
   `;
 
-  inspectorBody.querySelectorAll("[data-rcur]").forEach((b) => {
-    b.addEventListener("click", () => {
-      state.readerCursorMode = b.dataset.rcur;
-      renderReader();
-    });
-  });
-  inspectorBody.querySelectorAll("[data-rtone]").forEach((b) => {
-    b.addEventListener("click", () => {
-      state.readerTone = b.dataset.rtone;
-      renderReader();
-    });
-  });
-  inspectorBody.querySelectorAll("[data-rzoom]").forEach((b) => {
-    b.addEventListener("click", () => {
-      state.readerZoom = Number(b.dataset.rzoom);
-      renderReader();
-    });
-  });
-  document.getElementById("rdZoomOut")?.addEventListener("click", () => {
-    state.readerZoom = Math.max(
-      0.5,
-      Number((state.readerZoom - 0.2).toFixed(2)),
-    );
-    renderReader();
-  });
-  document.getElementById("rdZoomIn")?.addEventListener("click", () => {
-    state.readerZoom = Math.min(
-      3.0,
-      Number((state.readerZoom + 0.2).toFixed(2)),
-    );
-    renderReader();
-  });
-
   if (!f) {
-    workspaceStage.innerHTML = `<p style="margin:0;color:var(--muted);">Open a <strong>PDF, Word (.docx), PowerPoint (.pptx), CSV table, JSON, Markdown, or Photo</strong> above — or click <strong>Try Interactive Sample PDF</strong> to test HiDPI crisp zoom and cursor ink right now.</p>`;
+    workspaceStage.innerHTML = `<p style="margin:0;color:var(--muted);">Open a <strong>PDF, Word (.docx), PowerPoint (.pptx), Apple iWork file, CSV table, JSON, Markdown, or Photo</strong> above.</p>`;
     return;
   }
 
-  if (isPdf) {
+  if (isIwork && !iworkPreview) {
+    workspaceStage.innerHTML = `
+      <div class="stat-card">
+        <strong>No readable PDF preview is embedded in ${escapeHtml(f.name)}.</strong>
+        <p style="margin:6px 0 0;color:var(--muted);">Open this file in Pages, Numbers, or Keynote and export it as PDF. The exported PDF can be read, zoomed, marked, and annotated here entirely offline.</p>
+      </div>`;
+    setStatus("No embedded iWork PDF preview found.");
+    return;
+  }
+
+  if (effectivePdf) {
     let pdfDoc;
     try {
-      pdfDoc = await getSharedPdfDoc(f);
+      pdfDoc = await getSharedPdfDoc(pdfFile);
     } catch (err) {
+      if (renderGeneration !== readerRenderGeneration) return;
       workspaceStage.innerHTML = `
         <div class="stat-card">
           <strong>${err?.isCancelled ? "Password required to open this locked PDF." : "Unable to open this PDF."}</strong>
@@ -3265,9 +3304,30 @@ async function renderReader() {
       );
       return;
     }
+    if (renderGeneration !== readerRenderGeneration) return;
     state.readerPage = Math.max(1, Math.min(pdfDoc.numPages, state.readerPage));
+    setStatus(`Rendering reader page ${state.readerPage} of ${pdfDoc.numPages} locally...`);
     const pg = await pdfDoc.getPage(state.readerPage);
-    const vp = pg.getViewport({ scale: state.readerZoom });
+    if (renderGeneration !== readerRenderGeneration) return;
+    const baseViewport = pg.getViewport({ scale: 1 });
+    const stagePadding = window.innerWidth <= 760 ? 18 : 24;
+    const viewportPadding =
+      window.innerWidth <= 560
+        ? 12
+        : Math.max(16, Math.min(34, window.innerWidth * 0.03));
+    const availableWidth = Math.max(
+      1,
+      workspaceStage.clientWidth -
+        stagePadding * 2 -
+        viewportPadding * 2 -
+        4,
+    );
+    const fitScale =
+      window.innerWidth <= 1060
+        ? Math.min(1, availableWidth / baseViewport.width)
+        : 1;
+    const renderScale = state.readerZoom * fitScale;
+    const vp = pg.getViewport({ scale: renderScale });
     const dpr = Math.min(
       window.devicePixelRatio || 1,
       state.lowRam ? 1.5 : 2.5,
@@ -3281,12 +3341,14 @@ async function renderReader() {
       viewport: vp,
       transform: dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : null,
     }).promise;
+    if (renderGeneration !== readerRenderGeneration) return;
+    setStatus(`Showing page ${state.readerPage} of ${pdfDoc.numPages}.`);
 
     const c = document.createElement("canvas");
     c.width = baseCanvas.width;
     c.height = baseCanvas.height;
     c.style.width = `${Math.round(vp.width)}px`;
-    c.style.height = `${Math.round(vp.height)}px`;
+    c.style.height = "auto";
     const ctx = c.getContext("2d");
 
     function repaintReaderCanvas(liveStroke = null) {
@@ -3317,12 +3379,47 @@ async function renderReader() {
 
     workspaceStage.innerHTML = `
       <div class="reader-toolbar">
-        <div class="preset-row">
-          <button class="chip-btn" id="rdPrev" type="button" ${state.readerPage <= 1 ? "disabled" : ""}>&larr; Prev</button>
-          <span style="padding:6px 10px;font-weight:700;font-size:13px;">Page ${state.readerPage} / ${pdfDoc.numPages}</span>
-          <button class="chip-btn" id="rdNext" type="button" ${state.readerPage >= pdfDoc.numPages ? "disabled" : ""}>Next &rarr;</button>
+        <div class="reader-toolbar-main">
+          <div class="reader-page-controls">
+            <button class="chip-btn" id="rdPrev" type="button" ${state.readerPage <= 1 ? "disabled" : ""}>&larr; Prev</button>
+            <span class="reader-page-indicator">Page ${state.readerPage} <span>of ${pdfDoc.numPages}</span></span>
+            <button class="chip-btn" id="rdNext" type="button" ${state.readerPage >= pdfDoc.numPages ? "disabled" : ""}>Next &rarr;</button>
+          </div>
+          <div class="reader-view-controls">
+            <div class="reader-zoom-controls" aria-label="Page zoom controls">
+              <button class="chip-btn" id="rdZoomOut" type="button" aria-label="Zoom out">&minus;</button>
+              <span id="rdZoomValue">${Math.round(state.readerZoom * 100)}%</span>
+              <button class="chip-btn" id="rdZoomIn" type="button" aria-label="Zoom in">+</button>
+            </div>
+            <span id="readerFullscreenSlot"></span>
+          </div>
         </div>
-        <span style="font-size:12px;color:var(--muted);">Crisp HiDPI (${Math.round(state.readerZoom * 100)}% &bull; ${dpr.toFixed(1)}x) &bull; Ctrl+Wheel to Zoom</span>
+        <div class="reader-tools-row">
+          <div class="reader-tool-group" role="group" aria-label="Annotation tools">
+            <span class="reader-tool-label">ANNOTATE</span>
+            <button class="chip-btn ${state.readerCursorMode === "pan" ? "active" : ""}" aria-pressed="${state.readerCursorMode === "pan"}" data-rcur="pan" type="button">Hand</button>
+            <button class="chip-btn ${state.readerCursorMode === "draw" ? "active" : ""}" aria-pressed="${state.readerCursorMode === "draw"}" data-rcur="draw" type="button">Ink</button>
+            <button class="chip-btn ${state.readerCursorMode === "hilite" ? "active" : ""}" aria-pressed="${state.readerCursorMode === "hilite"}" data-rcur="hilite" type="button">Highlight</button>
+          </div>
+          <div class="reader-tool-group" role="group" aria-label="Page tone">
+            <span class="reader-tool-label">TONE</span>
+            ${[
+              ["normal", "Normal"],
+              ["sepia", "Sepia"],
+              ["night", "Night"],
+            ]
+              .map(
+                ([tone, label]) => `
+              <button class="chip-btn ${state.readerTone === tone ? "active" : ""}" aria-pressed="${state.readerTone === tone}" data-rtone="${tone}" type="button">${label}</button>`,
+              )
+              .join("")}
+          </div>
+          <div class="reader-tool-actions">
+            <button class="btn-primary" id="saveAnnotatedPdfBtn" type="button">Save Marked PDF</button>
+            <button class="btn-secondary" id="extractPageTxtBtn" type="button">Extract Text</button>
+            <button class="btn-secondary" id="clearInkBtn" type="button">Clear Markings</button>
+          </div>
+        </div>
       </div>
       <div class="reader-viewport tone-${state.readerTone} ${state.readerCursorMode === "pan" ? "mode-pan" : "mode-draw"}" id="rdViewport">
         <div class="reader-canvas-wrap" id="rdCanvasHost"></div>
@@ -3332,24 +3429,38 @@ async function renderReader() {
 
     const vpEl = document.getElementById("rdViewport");
     document.getElementById("rdCanvasHost").appendChild(c);
+    if (readerFullscreenBtn)
+      document
+        .getElementById("readerFullscreenSlot")
+        ?.appendChild(readerFullscreenBtn);
 
-    // Ctrl + MouseWheel crisp vector zoom re-render
-    let wheelTimer = null;
-    vpEl.addEventListener(
-      "wheel",
-      (e) => {
-        if (!e.ctrlKey && !e.metaKey) return;
-        e.preventDefault();
-        const delta = e.deltaY < 0 ? 0.15 : -0.15;
-        state.readerZoom = Math.max(
-          0.5,
-          Math.min(3.0, Number((state.readerZoom + delta).toFixed(2))),
-        );
-        clearTimeout(wheelTimer);
-        wheelTimer = setTimeout(() => renderReader(), 80);
-      },
-      { passive: false },
-    );
+    workspaceStage.querySelectorAll("[data-rcur]").forEach((button) => {
+      button.addEventListener("click", () => {
+        state.readerCursorMode = button.dataset.rcur;
+        renderReader();
+      });
+    });
+    workspaceStage.querySelectorAll("[data-rtone]").forEach((button) => {
+      button.addEventListener("click", () => {
+        state.readerTone = button.dataset.rtone;
+        renderReader();
+      });
+    });
+
+    document.getElementById("rdZoomOut")?.addEventListener("click", () => {
+      state.readerZoom = Math.max(
+        0.5,
+        Number((state.readerZoom - 0.2).toFixed(2)),
+      );
+      renderReader();
+    });
+    document.getElementById("rdZoomIn")?.addEventListener("click", () => {
+      state.readerZoom = Math.min(
+        3.0,
+        Number((state.readerZoom + 0.2).toFixed(2)),
+      );
+      renderReader();
+    });
 
     // Direct Cursor / Touch Panning & Freehand Drawing
     let panStart = null;
@@ -3453,7 +3564,7 @@ async function renderReader() {
             pctx.strokeStyle =
               s.mode === "hilite" ? "rgba(250, 204, 21, 0.42)" : "#0A66FF";
             pctx.lineWidth =
-              (s.mode === "hilite" ? 18 : 3) * (vpExp.scale / state.readerZoom);
+              (s.mode === "hilite" ? 18 : 3) * (vpExp.scale / renderScale);
             pctx.beginPath();
             s.pts.forEach((pt, idx) => {
               if (idx === 0) pctx.moveTo(pt.x * pc.width, pt.y * pc.height);
@@ -3861,28 +3972,32 @@ async function renderConvert() {
 async function renderCompress() {
   const f = state.files[0];
   inspectorBody.innerHTML = `
-    <div class="field-group">
-      <label>Quick Target Presets</label>
+    <div class="grouped-panel">
+      <span class="section-cap">TARGET SIZE</span>
+      <p class="control-hint">Choose the upload limit your form requires.</p>
       <div class="preset-row">
         ${[200, 500, 1024]
           .map(
             (kb) => `
-          <button class="chip-btn ${state.targetKb === kb ? "active" : ""}" data-kb="${kb}" type="button">
+          <button class="chip-btn ${state.targetKb === kb ? "active" : ""}" aria-pressed="${state.targetKb === kb}" data-kb="${kb}" type="button">
             ${kb >= 1024 ? "1 MB" : `&lt; ${kb} KB`}
           </button>`,
           )
           .join("")}
       </div>
+      <div class="field-group custom-target-field">
+        <label for="customKbInput">Or enter a custom limit (KB)</label>
+        <input id="customKbInput" type="number" min="40" max="15000" value="${state.targetKb}" />
+      </div>
     </div>
-    <div class="field-group" style="margin-top:12px;">
-      <label for="customKbInput">Custom Max Size (KB)</label>
-      <input id="customKbInput" type="number" min="40" max="15000" value="${state.targetKb}" />
+    <div class="stat-card compression-file-summary tool-file-summary">
+      <span class="section-cap">YOUR FILE</span>
+      <div class="stat-row"><span>Name</span><strong>${f ? escapeHtml(f.name) : "No file selected"}</strong></div>
+      <div class="stat-row"><span>Current size</span><strong>${f ? fmtSize(f.bytes.length) : "—"}</strong></div>
+      <div class="stat-row"><span>Target</span><strong id="compressTargetValue">Under ${state.targetKb >= 1024 ? `${(state.targetKb / 1024).toFixed(state.targetKb % 1024 ? 1 : 0)} MB` : `${state.targetKb} KB`}</strong></div>
     </div>
-    <div class="stat-card" style="margin:12px 0;">
-      <div class="stat-row"><span>Loaded File</span><strong>${f ? escapeHtml(f.name) : "None"}</strong></div>
-      <div class="stat-row"><span>Original Size</span><strong>${f ? fmtSize(f.bytes.length) : "—"}</strong></div>
-    </div>
-    <button class="btn-primary" id="runCompressBtn" type="button" ${f ? "" : "disabled"}>Compress &amp; Download</button>
+    <button class="btn-primary" id="runCompressBtn" type="button" ${f ? "" : "disabled"}>Compress file</button>
+    <p class="tool-privacy-note">Processed on this device. Your file is never uploaded.</p>
   `;
 
   inspectorBody.querySelectorAll("[data-kb]").forEach((b) => {
@@ -3892,17 +4007,33 @@ async function renderCompress() {
     });
   });
   document.getElementById("customKbInput")?.addEventListener("input", (e) => {
-    state.targetKb = Math.max(40, Number(e.target.value) || 200);
+    state.targetKb = Math.min(15000, Math.max(40, Number(e.target.value) || 200));
+    const targetLabel =
+      state.targetKb >= 1024
+        ? `Under ${(state.targetKb / 1024).toFixed(state.targetKb % 1024 ? 1 : 0)} MB`
+        : `Under ${state.targetKb} KB`;
+    const targetValue = document.getElementById("compressTargetValue");
+    const targetBanner = document.getElementById("compressTargetBanner");
+    if (targetValue) targetValue.textContent = targetLabel;
+    if (targetBanner) targetBanner.textContent = targetLabel;
   });
 
   if (!f) {
-    workspaceStage.innerHTML = `<p style="margin:0;color:var(--muted);">Drop a PDF or photo above to compress cleanly under <strong>${state.targetKb} KB</strong> without uploading.</p>`;
+    workspaceStage.innerHTML = `<div class="tool-empty-state"><span class="tool-empty-icon" aria-hidden="true">↓</span><h3>Ready when you are</h3><p>Choose a PDF or photo, then set the maximum size it needs to fit under.</p><span class="tool-empty-hint">Works offline with no uploads</span></div>`;
     return;
   }
 
   const isPdf =
     f.type === "application/pdf" || f.name.toLowerCase().endsWith(".pdf");
-  workspaceStage.innerHTML = `<div class="preview-box"><div class="preview-label"><span>Source Preview</span><span>${fmtSize(f.bytes.length)}</span></div><div id="compPreviewHost">Rendering preview...</div></div>`;
+  workspaceStage.innerHTML = `
+    <div class="compression-workspace">
+      <div class="compression-workspace-heading">
+        <div><span class="section-cap">BEFORE</span><h3>Original file</h3></div>
+        <span class="compression-file-size">${fmtSize(f.bytes.length)}</span>
+      </div>
+      <div class="preview-box"><div id="compPreviewHost">Rendering preview...</div></div>
+      <div class="compression-target-banner"><span>Target size</span><strong id="compressTargetBanner">Under ${state.targetKb} KB</strong></div>
+    </div>`;
   const host = document.getElementById("compPreviewHost");
 
   if (isPdf) {
@@ -3986,6 +4117,23 @@ async function renderCompress() {
           f.name.replace(/\.[^.]+$/, "") + "_compressed.jpg",
           "image/jpeg",
         );
+        const outputName = f.name.replace(/\.[^.]+$/, "") + "_compressed.jpg";
+        const metTarget = best.length <= targetBytes;
+        showToolResult({
+          title: metTarget
+            ? "Compression complete"
+            : "Target size could not be reached",
+          message: metTarget
+            ? "Your file now meets the selected size limit."
+            : "This is the smallest version found at the current quality settings, but it is still above your target.",
+          filename: outputName,
+          size: best.length,
+          originalSize: f.bytes.length,
+          targetBytes,
+          details: `Target: ${state.targetKb} KB`,
+          backLabel: "Back to preview",
+          onBack: renderCompress,
+        });
         setStatus(
           `Saved ${fmtSize(best.length)} (from ${fmtSize(f.bytes.length)}).`,
         );
@@ -4001,7 +4149,10 @@ async function renderCompress() {
         for (const q of [0.8, 0.62, 0.45, 0.32]) {
           const outDoc = await PDFDocument.create();
           for (let p = 1; p <= srcDoc.numPages; p++) {
-            if (state.cancelRequested) return;
+            if (state.cancelRequested) {
+              setStatus("Compression cancelled.");
+              return;
+            }
             setStatus(
               `Compressing (scale ${sc}, q=${Math.round(q * 100)}%) page ${p}/${srcDoc.numPages}...`,
             );
@@ -4039,6 +4190,24 @@ async function renderCompress() {
         bestPdf,
         f.name.replace(/\.pdf$/i, "") + `_under${state.targetKb}kb.pdf`,
       );
+      const outputName =
+        f.name.replace(/\.pdf$/i, "") + `_under${state.targetKb}kb.pdf`;
+      const metTarget = bestPdf.length <= targetBytes;
+      showToolResult({
+        title: metTarget
+          ? "Compression complete"
+          : "Target size could not be reached",
+        message: metTarget
+          ? "Your file now meets the selected size limit."
+          : "This is the smallest version found at the current quality settings, but it is still above your target.",
+        filename: outputName,
+        size: bestPdf.length,
+        originalSize: f.bytes.length,
+        targetBytes,
+        details: `Target: ${state.targetKb} KB`,
+        backLabel: "Back to preview",
+        onBack: renderCompress,
+      });
       setStatus(
         `Exported ${fmtSize(bestPdf.length)} (was ${fmtSize(f.bytes.length)}).`,
       );
@@ -4271,45 +4440,42 @@ async function renderRedact() {
   const f = state.files[0];
   const pdfDoc = state.redactPdfDoc;
   const totalPages = pdfDoc ? pdfDoc.numPages : 0;
+  const pageBoxCount = state.redactRects[state.redactPage]?.length || 0;
 
   inspectorBody.innerHTML = `
-    <div class="field-group">
-      <label>Page Navigation</label>
-      <div class="preset-row">
-        <button class="chip-btn" id="redPrev" type="button" ${state.redactPage <= 1 ? "disabled" : ""}>&larr; Prev</button>
-        <span style="padding:6px 8px;font-weight:700;font-size:13px;">${totalPages ? `Page ${state.redactPage} / ${totalPages}` : "—"}</span>
-        <button class="chip-btn" id="redNext" type="button" ${state.redactPage >= totalPages ? "disabled" : ""}>Next &rarr;</button>
-      </div>
+    <div class="stat-card tool-file-summary">
+      <span class="section-cap">SOURCE PDF</span>
+      <div class="stat-row"><span>Name</span><strong>${f ? escapeHtml(f.name) : "No file selected"}</strong></div>
+      <div class="stat-row"><span>Size</span><strong>${f ? fmtSize(f.bytes.length) : "—"}</strong></div>
+      <div class="stat-row"><span>Pages</span><strong>${totalPages || "—"}</strong></div>
     </div>
-    <div class="field-group" style="margin-top:10px;">
-      <label for="stampInput">Optional Corner Stamp (All Pages)</label>
+    <div class="field-group">
+      <label for="stampInput">Optional stamp on every page</label>
       <input id="stampInput" type="text" placeholder="e.g. CONFIDENTIAL" value="${escapeHtml(state.redactStampText)}" />
     </div>
-    <div class="preset-row" style="margin:10px 0;">
-      <button class="btn-secondary" id="undoRectBtn" type="button" ${pdfDoc ? "" : "disabled"}>Undo Last Box</button>
-    </div>
-    <button class="btn-primary" id="exportRedactBtn" type="button" ${pdfDoc ? "" : "disabled"}>Flatten &amp; Export Redacted PDF</button>
+    <button class="btn-secondary" id="undoRectBtn" type="button" ${pdfDoc && pageBoxCount ? "" : "disabled"}>Undo last box</button>
+    <button class="btn-primary" id="exportRedactBtn" type="button" ${pdfDoc ? "" : "disabled"}>Flatten &amp; download PDF</button>
+    <p class="tool-privacy-note">Export flattens the marked pages so covered content is removed from the output.</p>
   `;
 
   document.getElementById("stampInput")?.addEventListener("input", (e) => {
     state.redactStampText = e.target.value;
   });
-  document.getElementById("redPrev")?.addEventListener("click", () => {
-    state.redactPage--;
-    renderRedact();
-  });
-  document.getElementById("redNext")?.addEventListener("click", () => {
-    state.redactPage++;
-    renderRedact();
-  });
   document.getElementById("undoRectBtn")?.addEventListener("click", () => {
     const list = state.redactRects[state.redactPage];
     if (list?.length) list.pop();
     renderRedact();
+    setStatus("Last redaction box removed.");
   });
 
   if (!pdfDoc) {
-    workspaceStage.innerHTML = `<p style="margin:0;color:var(--muted);">Drop a PDF above, then drag black boxes directly over sensitive data using mouse, touch, or Apple Pencil.</p>`;
+    workspaceStage.innerHTML = `
+      <div class="tool-empty-state">
+        <span class="tool-empty-icon" aria-hidden="true">▰</span>
+        <h3>Choose a PDF to redact</h3>
+        <p>Mark sensitive areas with a box, review each page, then flatten and download a clean copy.</p>
+        <span class="tool-empty-hint">Processing stays on this device</span>
+      </div>`;
     return;
   }
 
@@ -4351,8 +4517,35 @@ async function renderRedact() {
   }
   redraw();
 
-  workspaceStage.innerHTML = `<div style="text-align:center;"><div class="interactive-canvas-wrap" id="redactWrap"></div></div>`;
+  workspaceStage.innerHTML = `
+    <div class="workflow-heading">
+      <div><span class="section-cap">STEP 2 OF 3</span><h3>Mark sensitive areas</h3></div>
+      <p>Drag across text or details to cover them. Review every page before exporting.</p>
+    </div>
+    <div class="workflow-stepper" aria-label="Redaction workflow">
+      <span class="is-complete"><b>1</b> Choose PDF</span>
+      <span class="is-current"><b>2</b> Mark &amp; review</span>
+      <span><b>3</b> Flatten &amp; export</span>
+    </div>
+    <div class="redact-page-toolbar">
+      <div class="reader-page-controls">
+        <button class="chip-btn" id="redPrev" type="button" ${state.redactPage <= 1 ? "disabled" : ""}>&larr; Prev</button>
+        <strong>Page ${state.redactPage} of ${totalPages}</strong>
+        <button class="chip-btn" id="redNext" type="button" ${state.redactPage >= totalPages ? "disabled" : ""}>Next &rarr;</button>
+      </div>
+      <span class="redact-box-count" id="redactBoxCount">${pageBoxCount} box${pageBoxCount === 1 ? "" : "es"} on this page</span>
+    </div>
+    <div class="redact-canvas-frame"><div class="interactive-canvas-wrap" id="redactWrap"></div></div>`;
   document.getElementById("redactWrap").appendChild(c);
+
+  document.getElementById("redPrev")?.addEventListener("click", () => {
+    state.redactPage--;
+    renderRedact();
+  });
+  document.getElementById("redNext")?.addEventListener("click", () => {
+    state.redactPage++;
+    renderRedact();
+  });
 
   let dragStart = null;
   function getNorm(ev) {
@@ -4390,6 +4583,13 @@ async function renderRedact() {
       state.redactRects[state.redactPage] =
         state.redactRects[state.redactPage] || [];
       state.redactRects[state.redactPage].push(rect);
+      const count = state.redactRects[state.redactPage].length;
+      const counter = document.getElementById("redactBoxCount");
+      if (counter)
+        counter.textContent = `${count} box${count === 1 ? "" : "es"} on this page`;
+      const undoButton = document.getElementById("undoRectBtn");
+      if (undoButton) undoButton.disabled = false;
+      setStatus(`Redaction box added on page ${state.redactPage}.`);
     }
     redraw();
   });
@@ -4457,7 +4657,22 @@ async function renderRedact() {
         await yieldUi();
       }
       const saved = await outDoc.save();
-      triggerDownload(saved, f.name.replace(/\.pdf$/i, "") + "_redacted.pdf");
+      const outputName = f.name.replace(/\.pdf$/i, "") + "_redacted.pdf";
+      triggerDownload(saved, outputName);
+      const totalBoxes = Object.values(state.redactRects).reduce(
+        (total, boxes) => total + boxes.length,
+        0,
+      );
+      showToolResult({
+        title: "Redacted PDF is ready",
+        message: "The marked pages have been flattened and the download has started.",
+        filename: outputName,
+        size: saved.length,
+        originalSize: f.bytes.length,
+        details: `${totalBoxes} redaction box${totalBoxes === 1 ? "" : "es"} across ${pdfDoc.numPages} pages`,
+        backLabel: "Back to redaction pages",
+        onBack: renderRedact,
+      });
       setStatus("Exported pixel-flattened redacted PDF.");
     });
 }
@@ -4465,33 +4680,52 @@ async function renderRedact() {
 // ---------------- 5. Mixed Merge, Split & Rotate ----------------
 function renderOrganize() {
   inspectorBody.innerHTML = `
-    <div class="stat-card" style="margin-bottom:12px;">
-      <div class="stat-row"><span>Total Pages Queued</span><strong>${state.orgPages.length}</strong></div>
-      <div class="stat-row"><span>Reorder</span><strong>Drag, Arrows, or Click #</strong></div>
+    <div class="stat-card tool-file-summary">
+      <span class="section-cap">MERGE QUEUE</span>
+      <div class="stat-row"><span>Pages selected</span><strong>${state.orgPages.length}</strong></div>
+      <p class="control-hint">Arrange, rotate, or remove pages before exporting.</p>
     </div>
-    <button class="btn-primary" id="exportMergedBtn" type="button" ${state.orgPages.length ? "" : "disabled"}>Build &amp; Download PDF</button>
-    ${state.orgPages.length > 1 ? `<button class="btn-secondary" id="reversePagesBtn" type="button" style="width:100%;margin-top:8px;">Reverse Page Order</button>` : ""}
+    <button class="btn-primary" id="exportMergedBtn" type="button" ${state.orgPages.length ? "" : "disabled"}>Export ${state.orgPages.length || ""} page${state.orgPages.length === 1 ? "" : "s"} as PDF</button>
+    ${state.orgPages.length > 1 ? `<button class="btn-secondary" id="reversePagesBtn" type="button">Reverse page order</button>` : ""}
+    <p class="tool-privacy-note">Pages are assembled on this device. Nothing is uploaded.</p>
   `;
 
   if (!state.orgPages.length) {
-    workspaceStage.innerHTML = `<p style="margin:0;color:var(--muted);">Drop multiple PDFs or images together above. Drag cards, click a page number, rotate, or remove pages before merging.</p>`;
+    workspaceStage.innerHTML = `
+      <div class="workflow-empty-state">
+        <span class="section-cap">HOW IT WORKS</span>
+        <ol class="workflow-step-list">
+          <li><span>1</span><div><strong>Add files</strong><small>Choose PDFs or photos to make a page queue.</small></div></li>
+          <li><span>2</span><div><strong>Arrange pages</strong><small>Reorder, rotate, or remove pages as needed.</small></div></li>
+          <li><span>3</span><div><strong>Export PDF</strong><small>Review the order, then save the merged file.</small></div></li>
+        </ol>
+      </div>`;
     return;
   }
 
   workspaceStage.innerHTML = `
+    <div class="workflow-heading">
+      <div><span class="section-cap">STEP 2 OF 3</span><h3>Arrange your pages</h3></div>
+      <p>Drag a page to reorder, or use its controls to rotate, move, or remove it.</p>
+    </div>
+    <div class="workflow-stepper" aria-label="Merge workflow">
+      <span class="is-complete"><b>1</b> Add files</span>
+      <span class="is-current"><b>2</b> Arrange</span>
+      <span><b>3</b> Export</span>
+    </div>
     <div class="page-grid" id="orgPageGrid">
       ${state.orgPages
         .map(
           (pg, idx) => `
         <div class="page-card" draggable="true" data-card-idx="${idx}" title="Drag to reorder or click #${idx + 1} to jump">
-          <button class="page-pos-badge" type="button" data-pos-idx="${idx}" title="Click to change page position">#${idx + 1}</button>
+          <button class="page-pos-badge" type="button" data-pos-idx="${idx}" title="Click to change page position" aria-label="Page ${idx + 1}; enter a new position">#${idx + 1}</button>
           <img src="${pg.thumbUrl}" draggable="false" style="transform:rotate(${pg.rotate}deg);" alt="${escapeHtml(pg.label)}" />
           <span style="font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;">${escapeHtml(pg.label)}</span>
           <div class="page-card-actions">
-            <button class="mini-btn" data-act="left" data-idx="${idx}" type="button" title="Move Earlier">&larr;</button>
-            <button class="mini-btn" data-act="rot" data-idx="${idx}" type="button" title="Rotate 90&deg;">&olarr;</button>
-            <button class="mini-btn" data-act="right" data-idx="${idx}" type="button" title="Move Later">&rarr;</button>
-            <button class="mini-btn danger" data-act="del" data-idx="${idx}" type="button" title="Remove Page">&times;</button>
+            <button class="mini-btn" data-act="left" data-idx="${idx}" type="button" title="Move earlier" aria-label="Move page ${idx + 1} earlier">&larr;</button>
+            <button class="mini-btn" data-act="rot" data-idx="${idx}" type="button" title="Rotate 90 degrees" aria-label="Rotate page ${idx + 1}">&olarr;</button>
+            <button class="mini-btn" data-act="right" data-idx="${idx}" type="button" title="Move later" aria-label="Move page ${idx + 1} later">&rarr;</button>
+            <button class="mini-btn danger" data-act="del" data-idx="${idx}" type="button" title="Remove page" aria-label="Remove page ${idx + 1}">&times;</button>
           </div>
         </div>
       `,
@@ -4512,6 +4746,7 @@ function renderOrganize() {
     const [item] = state.orgPages.splice(from, 1);
     state.orgPages.splice(to, 0, item);
     renderOrganize();
+    setStatus("Page order updated.");
   };
 
   // Drag & drop reordering across the grid (up, down, left, right)
@@ -4619,6 +4854,9 @@ function renderOrganize() {
           state.orgPages[i + 1],
         ];
       renderOrganize();
+      if (act === "rot") setStatus(`Page ${i + 1} rotated.`);
+      else if (act === "del") setStatus("Page removed from the merge queue.");
+      else if (act === "left" || act === "right") setStatus("Page order updated.");
     });
   });
 
@@ -4708,6 +4946,15 @@ function renderOrganize() {
       }
       const saved = await outDoc.save();
       triggerDownload(saved, "pannavic_merged.pdf");
+      showToolResult({
+        title: "Merged PDF is ready",
+        message: "Your pages were combined in the order shown and the download has started.",
+        filename: "pannavic_merged.pdf",
+        size: saved.length,
+        details: `${state.orgPages.length} pages`,
+        backLabel: "Back to page queue",
+        onBack: renderOrganize,
+      });
       setStatus(
         `Exported merged PDF (${state.orgPages.length} pages, ${fmtSize(saved.length)}).`,
       );
@@ -4873,7 +5120,138 @@ async function renderCompare() {
   }
 }
 
-// ---------------- 7. Standard Password-Protected PDF Lock/Unlock, Metadata Scrub & SHA-256 ----------------
+// ---------------- 7. AES-256-GCM File Protection, PDF Sanitization & SHA-256 ----------------
+async function renderSanitizedPdf(bytes) {
+  const pj = await ensurePdfJs();
+  await ensurePdfLib();
+  const source = await pj.getDocument({
+    data: bytes.slice(),
+    enableXfa: false,
+  }).promise;
+
+  try {
+    const output = await PDFDocument.create();
+    for (let p = 1; p <= source.numPages; p++) {
+      const page = await source.getPage(p);
+      const baseViewport = page.getViewport({ scale: 1 });
+      if (
+        !Number.isFinite(baseViewport.width) ||
+        !Number.isFinite(baseViewport.height) ||
+        baseViewport.width <= 0 ||
+        baseViewport.height <= 0
+      ) {
+        throw new Error(`Invalid page dimensions on page ${p}.`);
+      }
+
+      const maxCanvasSide = state.lowRam ? 2048 : 4096;
+      const scale = Math.min(
+        state.lowRam ? 1.5 : 2,
+        maxCanvasSide / baseViewport.width,
+        maxCanvasSide / baseViewport.height,
+      );
+      const viewport = page.getViewport({ scale });
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.ceil(viewport.width);
+      canvas.height = Math.ceil(viewport.height);
+
+      try {
+        await page.render({
+          canvasContext: canvas.getContext("2d"),
+          viewport,
+        }).promise;
+        const jpg = await canvasToBlobBytes(canvas, "image/jpeg", 0.94);
+        const image = await output.embedJpg(jpg);
+        const cleanPage = output.addPage([
+          baseViewport.width,
+          baseViewport.height,
+        ]);
+        cleanPage.drawImage(image, {
+          x: 0,
+          y: 0,
+          width: cleanPage.getWidth(),
+          height: cleanPage.getHeight(),
+        });
+      } finally {
+        try {
+          page.cleanup();
+        } finally {
+          freeCanvas(canvas);
+        }
+      }
+      await yieldUi();
+    }
+
+    delete output.context.trailerInfo.Info;
+    output.catalog.delete(PDFName.of("Metadata"));
+    return await output.save({ updateMetadata: false });
+  } finally {
+    await source.destroy();
+  }
+}
+
+async function createImagePdfBytes(file) {
+  await ensurePdfLib();
+  let objectUrl = "";
+  let canvas = null;
+
+  try {
+    objectUrl = URL.createObjectURL(
+      new Blob([file.bytes], { type: file.type || "application/octet-stream" }),
+    );
+    const image = new Image();
+    await new Promise((resolve, reject) => {
+      image.onload = resolve;
+      image.onerror = () =>
+        reject(new Error("This image format cannot be decoded by this browser."));
+      image.src = objectUrl;
+    });
+
+    if (!image.naturalWidth || !image.naturalHeight) {
+      throw new Error("The selected image has invalid dimensions.");
+    }
+
+    const maxCanvasSide = state.lowRam ? 2048 : 4096;
+    const scale = Math.min(
+      1,
+      maxCanvasSide / image.naturalWidth,
+      maxCanvasSide / image.naturalHeight,
+    );
+    canvas = document.createElement("canvas");
+    canvas.width = Math.ceil(image.naturalWidth * scale);
+    canvas.height = Math.ceil(image.naturalHeight * scale);
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("Could not create an image conversion canvas.");
+    context.fillStyle = "#fff";
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+
+    const jpg = await canvasToBlobBytes(canvas, "image/jpeg", 0.94);
+    const pdf = await PDFDocument.create();
+    const embedded = await pdf.embedJpg(jpg);
+    const pointsPerPixel = 842 / Math.max(embedded.width, embedded.height);
+    const page = pdf.addPage([
+      embedded.width * pointsPerPixel,
+      embedded.height * pointsPerPixel,
+    ]);
+    page.drawImage(embedded, {
+      x: 0,
+      y: 0,
+      width: page.getWidth(),
+      height: page.getHeight(),
+    });
+    return await pdf.save({ updateMetadata: false });
+  } finally {
+    if (canvas) freeCanvas(canvas);
+    if (objectUrl) URL.revokeObjectURL(objectUrl);
+  }
+}
+
+function createPdfOwnerPassword() {
+  return Array.from(crypto.getRandomValues(new Uint8Array(32)), (byte) =>
+    byte.toString(16).padStart(2, "0"),
+  ).join("");
+}
+
 async function renderIntegrity() {
   const f = state.files[0];
   const isPdf =
@@ -4898,14 +5276,14 @@ async function renderIntegrity() {
   }
 
   const actionLabel = !f
-    ? "Lock PDF with Password"
-    : isPdf
-      ? isAlreadyLockedPdf
-        ? "Unlock PDF -> Download Clean .pdf"
-        : "Lock PDF -> Download _locked.pdf"
-      : isImg
-        ? "Lock Photo inside Password PDF (.pdf)"
-        : "Protect in Offline Unlock Page (.html)";
+    ? "Protect PDF with AES-256"
+    : isPdf && isAlreadyLockedPdf
+      ? "Unlock PDF -> Download .pdf"
+      : isPdf
+        ? "Encrypt PDF -> Download _locked.pdf"
+        : isImg
+          ? "Convert Photo & Encrypt PDF"
+          : "Choose PDF or Photo";
 
   inspectorBody.innerHTML = `
     <div class="stat-card" style="margin-bottom:10px;">
@@ -4913,23 +5291,28 @@ async function renderIntegrity() {
       <div class="stat-row"><span>Status</span><strong>${!f ? "—" : isAlreadyLockedPdf ? "Password Protected" : "Standard File"}</strong></div>
     </div>
     <div class="field-group" style="margin-bottom:10px;">
-      <label for="vaultPassInput">${isAlreadyLockedPdf ? "Enter PDF Password to Unlock" : "Set Password (opens in any PDF viewer)"}</label>
-      <input id="vaultPassInput" type="password" placeholder="Enter password..." />
+      <label for="vaultPassInput">${isAlreadyLockedPdf ? "Enter PDF Password to Unlock" : "Set PDF Passphrase (16+ characters)"}</label>
+      <input id="vaultPassInput" type="password" maxlength="127" placeholder="${isAlreadyLockedPdf ? "Enter PDF password..." : "Use a long, unique passphrase"}" autocomplete="${isAlreadyLockedPdf ? "current-password" : "new-password"}" />
     </div>
-    <button class="btn-primary" id="pvaultActionBtn" type="button" ${f ? "" : "disabled"}>
+    <button class="btn-primary" id="pvaultActionBtn" type="button" ${f && (isPdf || isImg) ? "" : "disabled"}>
       ${actionLabel}
     </button>
     ${
+      f && !isPdf && !isImg
+        ? `<p class="muted" style="margin:8px 0 0;">Only PDFs and photos can be locked as standard encrypted PDFs. Convert other documents to PDF first.</p>`
+        : ""
+    }
+    ${
       (isPdf && !isAlreadyLockedPdf) || isImg
         ? `
-      <button class="btn-secondary" id="scrubMetaBtn" style="margin-top:8px;" type="button">Strip Metadata &amp; Download Clean</button>
+      <button class="btn-secondary" id="scrubMetaBtn" style="margin-top:8px;" type="button">${isPdf ? "Flatten PDF &amp; Remove Hidden Content" : "Remove Image Metadata &amp; Download Clean"}</button>
     `
         : ""
     }
   `;
 
   if (!f) {
-    workspaceStage.innerHTML = `<p style="margin:0;color:var(--muted);">Drop a <strong>PDF or Photo</strong> to create a standard password-protected <code>.pdf</code> that opens natively on Windows, macOS, Android, and iOS — or verify its SHA-256 and erase hidden metadata tags.</p>`;
+    workspaceStage.innerHTML = `<p style="margin:0;color:var(--muted);">Drop a <strong>PDF or photo</strong> to create a standard AES-256 password-protected <code>.pdf</code> that opens with a normal password prompt in a PDF reader. Use a unique passphrase of 16–127 UTF-8 bytes. Existing password-protected PDFs can be unlocked here. PDF sanitization creates an image-only copy that removes hidden attachments, forms, actions, scripts, and metadata.</p>`;
     return;
   }
 
@@ -4958,6 +5341,11 @@ async function renderIntegrity() {
       <div style="font-weight:700;">Local SHA-256 Checksum</div>
       <code style="word-break:break-all;">${sha}</code>
     </div>
+    ${
+      !isPdf && !isImg
+        ? `<div class="stat-card" style="margin-top:12px;">Convert this document to PDF first to create a standard AES-256 encrypted PDF.</div>`
+        : ""
+    }
     ${metaHtml}
   `;
 
@@ -4965,135 +5353,117 @@ async function renderIntegrity() {
     .getElementById("pvaultActionBtn")
     ?.addEventListener("click", async () => {
       const pass = document.getElementById("vaultPassInput")?.value || "";
-      if (pass.length < 3) {
-        setStatus("Enter at least a 3-character password.");
-        return;
-      }
 
       if (isPdf && isAlreadyLockedPdf) {
-        setStatus("Unlocking PDF cleanly in browser memory...");
+        if (!pass) {
+          setStatus("Enter the PDF password to unlock this file.");
+          return;
+        }
+        let qpdf;
         try {
-          const pj = await ensurePdfJs();
-          await ensurePdfLib();
-          const srcDoc = await pj.getDocument({
-            data: f.bytes.slice(),
+          setStatus("Unlocking PDF locally...");
+          qpdf = await createQpdfEngine();
+          const { output, warnings } = await qpdf.decrypt(f.bytes.slice(), {
             password: pass,
-            enableXfa: false,
-          }).promise;
-          const outDoc = await PDFDocument.create();
-          const sc = state.lowRam ? 1.25 : 1.75;
-          for (let p = 1; p <= srcDoc.numPages; p++) {
-            const pg = await srcDoc.getPage(p);
-            const vp = pg.getViewport({ scale: sc });
-            const c = document.createElement("canvas");
-            c.width = vp.width;
-            c.height = vp.height;
-            await pg.render({ canvasContext: c.getContext("2d"), viewport: vp })
-              .promise;
-            const jpg = await canvasToBlobBytes(c, "image/jpeg", 0.92);
-            freeCanvas(c);
-            const emb = await outDoc.embedJpg(jpg);
-            const baseVp = pg.getViewport({ scale: 1 });
-            const np = outDoc.addPage([baseVp.width, baseVp.height]);
-            np.drawImage(emb, {
-              x: 0,
-              y: 0,
-              width: np.getWidth(),
-              height: np.getHeight(),
-            });
-            await yieldUi();
+            onProgress: (percent) =>
+              setStatus(`Unlocking PDF locally... ${percent}%`),
+          });
+          if (warnings.length) {
+            console.warn("QPDF reported warnings while unlocking:", warnings);
           }
-          const saved = await outDoc.save();
           triggerDownload(
-            saved,
-            f.name.replace(/\.pdf$/i, "") + "_unlocked.pdf",
+            output,
+            safeDownloadName(
+              f.name.replace(/\.pdf$/i, "") + "_unlocked.pdf",
+              "unlocked.pdf",
+            ),
           );
-          setStatus("Unlocked PDF saved cleanly (.pdf).");
-        } catch {
-          setStatus("Incorrect PDF password.");
+          setStatus(
+            warnings.length
+              ? "Unlocked PDF saved. QPDF reported warnings; verify the output before sharing."
+              : "Unlocked PDF saved with its original text and page content preserved.",
+          );
+        } catch (error) {
+          console.error("PDF unlock failed.", error);
+          setStatus(
+            error?.code === "INVALID_PASSWORD"
+              ? "Incorrect PDF password."
+              : `Could not unlock PDF: ${error?.message || "Unexpected error."}`,
+          );
+        } finally {
+          qpdf?.terminate();
         }
         return;
       }
 
-      if (isPdf) {
-        setStatus("Encrypting PDF with standard password protection...");
-        const lockedPdf = await lockPdfWithPassword(f.bytes, pass);
+      if (Array.from(pass.trim()).length < 16) {
+        setStatus("Use a unique passphrase at least 16 characters long.");
+        return;
+      }
+      if (new TextEncoder().encode(pass).length > 127) {
+        setStatus("PDF passphrases cannot exceed 127 UTF-8 bytes.");
+        return;
+      }
+      if (!isPdf && !isImg) {
+        setStatus("Choose a PDF or photo to create a standard encrypted PDF.");
+        return;
+      }
+
+      let qpdf;
+      try {
+        setStatus("Preparing a local AES-256 encrypted PDF...");
+        const sourcePdf = isImg ? await createImagePdfBytes(f) : f.bytes;
+        qpdf = await createQpdfEngine();
+        const { output, warnings } = await qpdf.encrypt(sourcePdf.slice(), {
+          userPassword: pass,
+          ownerPassword: createPdfOwnerPassword(),
+          bits: 256,
+          onProgress: (percent) =>
+            setStatus(`Encrypting PDF with AES-256... ${percent}%`),
+        });
+        if (warnings.length) {
+          console.warn("QPDF reported warnings while encrypting:", warnings);
+        }
+        const safeBaseName = f.name.replace(/\.[^.]+$/, "") || "document";
         triggerDownload(
-          lockedPdf,
-          f.name.replace(/\.pdf$/i, "") + "_locked.pdf",
+          output,
+          safeDownloadName(`${safeBaseName}_locked.pdf`, "locked.pdf"),
         );
         setStatus(
-          "Saved password-protected .pdf — opens natively in any PDF viewer.",
+          warnings.length
+            ? "AES-256 PDF saved. QPDF reported warnings; verify the output before sharing."
+            : "Saved a standard AES-256 password-protected PDF.",
         );
-        return;
-      }
-
-      if (isImg) {
-        setStatus("Wrapping photo inside a password-protected PDF...");
-        await ensurePdfLib();
-        const url = URL.createObjectURL(new Blob([f.bytes], { type: f.type }));
-        const img = new Image();
-        await new Promise((r) => {
-          img.onload = r;
-          img.src = url;
-        });
-        const c = document.createElement("canvas");
-        c.width = img.naturalWidth;
-        c.height = img.naturalHeight;
-        c.getContext("2d").drawImage(img, 0, 0);
-        URL.revokeObjectURL(url);
-        const jpg = await canvasToBlobBytes(c, "image/jpeg", 0.92);
-        freeCanvas(c);
-        const tmp = await PDFDocument.create();
-        const emb = await tmp.embedJpg(jpg);
-        const pg = tmp.addPage([emb.width, emb.height]);
-        pg.drawImage(emb, { x: 0, y: 0, width: emb.width, height: emb.height });
-        const lockedPdf = await lockPdfWithPassword(await tmp.save(), pass);
-        triggerDownload(
-          lockedPdf,
-          f.name.replace(/\.[^.]+$/, "") + "_locked.pdf",
+      } catch (error) {
+        console.error("AES-256 PDF encryption failed.", error);
+        setStatus(
+          `Could not create an AES-256 encrypted PDF: ${error?.message || "Unexpected error."}`,
         );
-        setStatus("Saved password-protected _locked.pdf.");
-        return;
+      } finally {
+        qpdf?.terminate();
       }
-
-      setStatus("Creating self-opening AES-256 protected HTML page...");
-      const htmlStr = await buildSelfOpeningEncryptedHtml(
-        f.bytes,
-        f.name,
-        pass,
-      );
-      triggerDownload(
-        htmlStr,
-        `${f.name}_locked.html`,
-        "text/html; charset=utf-8",
-      );
-      setStatus(
-        "Downloaded standalone _locked.html — double-click in any browser to unlock.",
-      );
     });
 
   document
     .getElementById("scrubMetaBtn")
     ?.addEventListener("click", async () => {
       if (isPdf) {
-        await ensurePdfLib();
-        const doc = await PDFDocument.load(f.bytes, {
-          ignoreEncryption: true,
-          updateMetadata: false,
-        });
-        delete doc.context.trailerInfo.Info;
         try {
-          doc.catalog.delete(PDFName.of("Metadata"));
-        } catch {}
-        const clean = await doc.save();
-        const baseClean = f.name
-          .replace(/\.pdf$/i, "")
-          .replace(/(_clean)+$/i, "");
-        triggerDownload(clean, `${baseClean}_clean.pdf`);
-        setStatus(
-          "Stripped all PDF metadata tags (zero Producer/Author leaks).",
-        );
+          setStatus("Flattening PDF pages and removing hidden content...");
+          const clean = await renderSanitizedPdf(f.bytes);
+          const baseClean = f.name
+            .replace(/\.pdf$/i, "")
+            .replace(/(_clean)+$/i, "");
+          triggerDownload(clean, `${baseClean}_clean.pdf`);
+          setStatus(
+            "Downloaded sanitized, image-only PDF. Hidden attachments, forms, actions, scripts, and source metadata were not carried over; text is no longer selectable.",
+          );
+        } catch (error) {
+          console.error("PDF sanitization failed.", error);
+          setStatus(
+            "Could not sanitize this PDF. No cleaned file was downloaded; check the browser console for details.",
+          );
+        }
       } else if (isImg) {
         const img = document.createElement("img");
         const scrubUrl = trackBlobUrl(

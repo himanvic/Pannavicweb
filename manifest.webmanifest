@@ -1,7 +1,7 @@
 {
   "name": "Pannavic Web Studio",
   "short_name": "Pannavic Web",
-  "description": "Zero-upload offline PDF, Print-Saver, ID Card & Redaction Workbench for Desktop, iPad, and Mobile browsers.",
+  "description": "Private, zero-upload document tools for modern browsers on desktop, Android, iOS, tablets, and phones.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#080B12",
