@@ -92,6 +92,27 @@ body {
   transition: background-color 0.28s ease, color 0.28s ease;
 }
 
+.public-info-page {
+  width: min(100% - 32px, 860px);
+  padding-block: 48px;
+}
+
+.public-info-page > .section-cap {
+  margin-top: 32px;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
 code {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 0.86em;
@@ -1029,6 +1050,36 @@ select:focus-visible,
   --shadow-hover: 0 20px 48px rgba(0, 0, 0, 0.34);
 }
 
+[data-theme="dark"] .btn-primary,
+[data-theme="dark"] .chip-btn.active,
+[data-theme="dark"] .btn-pick,
+[data-theme="dark"] .page-pos-badge {
+  background: #1d4ed8;
+  color: #ffffff;
+}
+
+[data-theme="dark"] .btn-primary:hover,
+[data-theme="dark"] .page-pos-badge:hover {
+  background: #1e40af;
+}
+
+[data-theme="dark"] .brand-btn,
+[data-theme="dark"] .hub-view {
+  color: var(--text);
+}
+
+[data-theme="dark"] .top-nav .brand-text strong {
+  color: #eff4fc;
+}
+
+[data-theme="dark"] #offlineStatusText {
+  color: #a7b5ca;
+}
+
+[data-theme="dark"] .hub-grid-heading h2 {
+  color: var(--text);
+}
+
 .container,
 .nav-inner {
   max-width: 1360px;
@@ -1092,6 +1143,11 @@ select:focus-visible,
   padding: 8px 16px;
   font-size: 13px;
   letter-spacing: 0.01em;
+  color: #1457b0;
+}
+
+[data-theme="dark"] .hero-kicker {
+  color: var(--primary);
 }
 
 .hub-hero h1 {
@@ -1740,7 +1796,7 @@ select:focus-visible,
 .workflow-stepper .is-current {
   border-color: color-mix(in srgb, var(--primary) 36%, var(--border));
   background: var(--primary-soft);
-  color: var(--primary);
+  color: #1558bd;
 }
 
 .workflow-stepper .is-current b,
@@ -1749,8 +1805,16 @@ select:focus-visible,
   color: #fff;
 }
 
-.workflow-stepper .is-complete { color: var(--green); }
+.workflow-stepper .is-complete { color: #147d36; }
 .workflow-stepper .is-complete b { background: var(--green); }
+
+[data-theme="dark"] .workflow-stepper .is-current {
+  color: var(--primary);
+}
+
+[data-theme="dark"] .workflow-stepper .is-complete {
+  color: var(--green);
+}
 
 .workflow-empty-state {
   width: 100%;
@@ -1812,6 +1876,53 @@ select:focus-visible,
   color: var(--muted);
   font-size: 12px;
   font-weight: 700;
+}
+
+.redact-coordinate-controls {
+  display: grid;
+  gap: 9px;
+  margin-top: 10px;
+  padding: 11px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-alt);
+}
+
+.redact-coordinate-controls summary {
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.redact-coordinate-controls p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+.redact-coordinate-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 92px;
+  align-items: center;
+  gap: 7px 10px;
+}
+
+.redact-coordinate-grid label {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.redact-coordinate-grid input {
+  width: 100%;
+  min-width: 0;
+  min-height: 36px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-solid);
+  color: var(--text);
+  font: inherit;
 }
 
 .redact-canvas-frame {
@@ -2014,4 +2125,182 @@ select:focus-visible,
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}
+
+.top-nav,
+.studio-bar,
+.drop-card,
+.stage-panel,
+.inspector-card,
+.grouped-panel,
+.reader-toolbar,
+.tool-result-card,
+.tool-result-file {
+  transition:
+    background-color 180ms ease,
+    border-color 180ms ease,
+    color 180ms ease,
+    box-shadow 180ms ease,
+    transform 150ms ease;
+}
+
+.studio-bar-left,
+.studio-bar-left > div {
+  min-width: 0;
+}
+
+#toolHeading {
+  overflow-wrap: anywhere;
+}
+
+.tool-result-card {
+  animation: viewEnter 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (max-width: 1060px) {
+  .studio-columns {
+    gap: 16px;
+  }
+
+  .studio-main {
+    gap: 16px;
+  }
+}
+
+@media (max-width: 760px) {
+  .studio-view {
+    padding-top: 18px;
+    padding-bottom: calc(40px + var(--safe-bottom));
+  }
+
+  .studio-bar {
+    align-items: stretch;
+    gap: 12px;
+    margin-bottom: 16px;
+    padding: 14px;
+    border: 1px solid var(--border);
+    border-radius: 18px;
+    background: var(--surface);
+    box-shadow: var(--shadow);
+  }
+
+  .studio-bar-left {
+    align-items: center;
+    gap: 10px;
+  }
+
+  .studio-bar-left h2 {
+    font-size: clamp(1.05rem, 3.8vw, 1.3rem);
+    line-height: 1.25;
+  }
+
+  .studio-sub {
+    display: block;
+    line-height: 1.45;
+  }
+
+  .studio-bar-right {
+    width: 100%;
+    justify-content: flex-start;
+  }
+
+  .studio-columns,
+  .studio-columns.reader-mode {
+    gap: 14px;
+  }
+
+  .studio-main {
+    gap: 14px;
+  }
+
+  .drop-card {
+    min-height: 220px;
+    padding: 36px 20px;
+    border-radius: 22px;
+  }
+
+  .drop-card.compact {
+    min-height: 0;
+    padding: 14px 16px;
+  }
+
+  .stage-panel {
+    min-height: 0;
+    padding: 14px;
+    border-radius: 18px;
+  }
+
+  .inspector-card {
+    padding: 16px;
+    border-radius: 18px;
+    gap: 14px;
+  }
+
+  .grouped-panel {
+    padding: 13px;
+    border-radius: 15px;
+  }
+}
+
+@media (max-width: 560px) {
+  .top-nav {
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+  }
+
+  .brand-text small {
+    display: none;
+  }
+
+  .nav-inner {
+    gap: 8px;
+  }
+
+  .nav-actions {
+    gap: 6px;
+  }
+
+  .offline-badge {
+    padding: 6px 9px;
+  }
+
+  .theme-trigger {
+    padding-inline: 9px;
+  }
+
+  .studio-bar-right .action-chip,
+  .studio-bar-right .ram-switch-wrap {
+    min-height: 42px;
+  }
+
+  .stage-panel {
+    padding: 12px;
+  }
+}
+
+@media (max-width: 360px) {
+  .brand-logo {
+    width: 32px;
+    height: 32px;
+  }
+
+  .brand-text strong {
+    font-size: 0.9rem;
+  }
+
+  .offline-badge {
+    gap: 5px;
+    padding-inline: 7px;
+  }
+
+  .theme-trigger {
+    gap: 4px;
+    padding-inline: 7px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
 }
