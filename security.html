@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content="How Pannavic Web processes documents locally and how to verify its offline privacy behavior." />
+    <title>Security &amp; Offline Privacy | Pannavic Web</title>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <main class="container public-info-page">
+      <a class="action-chip" href="/">← Back to Pannavic Web</a>
+      <p class="section-cap">SECURITY ARCHITECTURE</p>
+      <h1>Documents stay in your browser</h1>
+      <p class="studio-sub">Pannavic Web is a static, client-side workbench. Selected documents are processed in this browser; the app has no document-upload API.</p>
+
+      <section class="stat-card" aria-labelledby="processing-title">
+        <h2 id="processing-title">What happens to your files</h2>
+        <ul>
+          <li>PDF parsing, editing, encryption, conversion, and hashing use bundled browser code and WebAssembly.</li>
+          <li>PDF files are not sent to Pannavic servers. Clear the workspace or close the tab to discard the app's in-memory session.</li>
+          <li>The service worker caches application assets for offline use. It may fetch same-origin app updates and assets; that is separate from document processing.</li>
+          <li>Browser extensions, the operating system, downloaded outputs, and other software on your device remain outside this site's control.</li>
+        </ul>
+      </section>
+
+      <section class="stat-card" aria-labelledby="verify-title">
+        <h2 id="verify-title">Verify offline privacy yourself</h2>
+        <ol>
+          <li>Open Developer Tools → Network and enable “Preserve log”.</li>
+          <li>Use a non-sensitive sample document first, then run a tool and inspect requests.</li>
+          <li>Document processing should create no request containing your file. Application assets are same-origin.</li>
+          <li>In Application/Storage, confirm the service worker and its local cache. Then enable browser offline mode and reload.</li>
+          <li>Inspect the document response's Content-Security-Policy. The app sets <code>connect-src 'none'</code>; its service worker has narrowly scoped same-origin fetch access for caching.</li>
+        </ol>
+        <p>These are reproducible checks, not a guarantee against a compromised browser, device, hosting account, or future code change. Review the public source and automated checks before relying on sensitive workflows.</p>
+      </section>
+
+      <section class="stat-card" aria-labelledby="crypto-title">
+        <h2 id="crypto-title">PDF encryption and redaction</h2>
+        <ul>
+          <li>PDF password protection uses the bundled QPDF WebAssembly engine with AES-256 encryption.</li>
+          <li>Encryption protects content at rest only when a strong, unique password is used; it does not secure an already unlocked file or remove metadata by itself.</li>
+          <li>Redaction exports rasterized pages and verifies the output has no extractable text. Always inspect the downloaded result before sharing.</li>
+          <li>Browser memory clearing is best effort. JavaScript strings and browser-managed memory cannot be guaranteed to be securely erased.</li>
+        </ul>
+      </section>
+
+      <section class="stat-card" aria-labelledby="source-title">
+        <h2 id="source-title">Source and bundled software</h2>
+        <p><a href="https://github.com/himanvic/Pannavicweb" target="_blank" rel="noopener noreferrer">Review the public Pannavic Web source on GitHub</a>.</p>
+        <p>QPDF's Apache-2.0 license and third-party notices are bundled in <code>vendor/qpdf/</code>. PDF.js includes its Apache-2.0 license notice; pdf-lib's full MIT license is bundled. See the <a href="/THIRD_PARTY_NOTICES.md">third-party notices</a>.</p>
+        <p><a href="/compatibility">View browser and PDF-reader compatibility status</a>.</p>
+      </section>
+    </main>
+  </body>
+</html>

@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content="Pannavic Web browser and PDF-reader compatibility status." />
+    <title>Compatibility | Pannavic Web</title>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <main class="container public-info-page">
+      <a class="action-chip" href="/">← Back to Pannavic Web</a>
+      <p class="section-cap">COMPATIBILITY STATUS</p>
+      <h1>Browser and PDF-reader support</h1>
+      <p class="studio-sub">This page distinguishes automated browser checks from native PDF-reader validation. Passing a browser test does not imply that every external viewer or document feature is certified.</p>
+
+      <section class="stat-card" aria-labelledby="browser-title">
+        <h2 id="browser-title">Automated browser checks</h2>
+        <ul>
+          <li>Chromium: Playwright encryption, password failure, text-preserving unlock, redaction, offline startup, CSP, and accessibility checks.</li>
+          <li>Firefox: the same Playwright browser suite.</li>
+          <li>WebKit: the same Playwright browser suite (a compatibility signal, not a substitute for testing every Apple device and OS version).</li>
+        </ul>
+        <p>CI results are available in the public <a href="https://github.com/himanvic/Pannavicweb/actions" target="_blank" rel="noopener noreferrer">GitHub Actions workflow</a>. A result is valid only for the specific commit and run shown there.</p>
+      </section>
+
+      <section class="stat-card" aria-labelledby="viewers-title">
+        <h2 id="viewers-title">External PDF viewers</h2>
+        <p>Direct real-device verification is not currently claimed. Check outputs manually before relying on a required portal or viewer.</p>
+        <ul>
+          <li>Adobe Acrobat Reader — not independently validated across supported OS versions.</li>
+          <li>Apple Preview on macOS and iOS/iPadOS — not independently validated across supported OS versions.</li>
+          <li>Chrome PDF viewer and Firefox PDF.js — generated-format checks are automated in CI; full viewer feature parity is not certified.</li>
+          <li>Android Google Drive PDF viewer — not independently validated across supported devices.</li>
+        </ul>
+        <p>AES-256 encrypted PDFs require a reader that supports the PDF encryption revision used by QPDF. Redacted and sanitized PDFs are raster-based, so their text is not selectable.</p>
+      </section>
+
+      <p><a href="/security">Read the security and offline privacy guide</a>.</p>
+    </main>
+  </body>
+</html>
