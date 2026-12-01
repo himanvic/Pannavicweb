@@ -233,9 +233,12 @@ window.addEventListener("offline", refreshConnectionBanner);
 
 if ("serviceWorker" in navigator) {
   const hadController = !!navigator.serviceWorker.controller;
+  try {
+    setTimeout(() => sessionStorage.removeItem("pannavic_sw_reloaded"), 8000);
+  } catch {}
 
   navigator.serviceWorker
-    .register("./sw.js")
+    .register("./sw.js", { updateViaCache: "none" })
     .then((reg) => {
       refreshConnectionBanner();
       reg.addEventListener("updatefound", () => {
@@ -245,10 +248,15 @@ if ("serviceWorker" in navigator) {
         );
       });
 
-      // check for a new version when the user returns to the tab, and every hour
-      const checkForUpdate = () => reg.update().catch(() => {});
+      // Check for a new version on focus, bfcache restore (macOS/iOS Safari), and hourly when online
+      const checkForUpdate = () => {
+        if (navigator.onLine) reg.update().catch(() => {});
+      };
       document.addEventListener("visibilitychange", () => {
         if (!document.hidden) checkForUpdate();
+      });
+      window.addEventListener("pageshow", (e) => {
+        if (e.persisted) checkForUpdate();
       });
       setInterval(checkForUpdate, 60 * 60 * 1000);
     })
@@ -256,11 +264,32 @@ if ("serviceWorker" in navigator) {
       if (offlineText) offlineText.textContent = "Local";
     });
 
-  // Inform the user when a new version is ready instead of interrupting active work.
+  // Auto-refresh seamlessly when a new version activates and the workspace is clean;
+  // otherwise prompt cleanly so open work is never interrupted.
   let refreshing = false;
   navigator.serviceWorker.addEventListener("controllerchange", () => {
     if (!hadController || refreshing) return;
     refreshing = true;
+    const hasLocalWork =
+      state.files.length > 0 ||
+      state.orgPages.length > 0 ||
+      state.idFront ||
+      state.idBack ||
+      state.compareA ||
+      state.compareB;
+    const hasOpenDialog = Boolean(
+      document.querySelector(".pw-modal-backdrop:not([hidden])"),
+    );
+    const isProcessing = studioView?.getAttribute("aria-busy") === "true";
+    let alreadyReloaded = false;
+    try {
+      alreadyReloaded = sessionStorage.getItem("pannavic_sw_reloaded") === "1";
+    } catch {}
+    if (!hasLocalWork && !hasOpenDialog && !isProcessing && !alreadyReloaded) {
+      try { sessionStorage.setItem("pannavic_sw_reloaded", "1"); } catch {}
+      window.location.reload();
+      return;
+    }
     updateAvailable = true;
     if (updateNotice) updateNotice.hidden = false;
     refreshConnectionBanner();
@@ -481,8 +510,16 @@ document.addEventListener("focusin", (e) => {
     ?.focus();
 });
 
-// ---------------- Adaptive Low-Spec Anti-Hang State ----------------
+// ---------------- Adaptive Platform & Low-Spec Anti-Hang State ----------------
 const lowRamToggle = document.getElementById("lowRamToggle");
+const ua = navigator.userAgent || "";
+const OS_PROFILE = {
+  isIOS: /iPhone|iPad|iPod/i.test(ua) || (/Mac/i.test(navigator.platform || "") && navigator.maxTouchPoints > 1),
+  isAndroid: /Android/i.test(ua),
+  isMac: /Mac/i.test(navigator.platform || "") && navigator.maxTouchPoints <= 1,
+  isWindows: /Win/i.test(navigator.platform || ""),
+  isCoarseTouch: window.matchMedia?.("(pointer: coarse)")?.matches || false,
+};
 const isSmallTouchDevice =
   navigator.maxTouchPoints > 0 &&
   Math.min(window.innerWidth, window.screen?.width || window.innerWidth) <= 1060;
@@ -2465,6 +2502,37 @@ async function convertOfficeFileToPdf(f) {
     return lines;
   };
 
+  if (/\.(pages|numbers|key|keynote)$/i.test(lower)) {
+    const archive = await extractZipArchive(f.bytes, true, true);
+    const pdfEntries = Object.entries(archive.bin)
+      .filter(
+        ([name, bytes]) =>
+          /\.pdf$/i.test(name) &&
+          bytes.length >= 5 &&
+          String.fromCharCode(...bytes.slice(0, 5)) === "%PDF-",
+      )
+      .sort(([a], [b]) => (/preview|quicklook/i.test(a) ? 0 : 1) - (/preview|quicklook/i.test(b) ? 0 : 1));
+    if (pdfEntries.length) {
+      return pdfEntries[0][1];
+    }
+    const imgEntries = Object.entries(archive.bin)
+      .filter(([name]) => /\.(png|jpe?g)$/i.test(name))
+      .sort(([a], [b]) => a.localeCompare(b));
+    if (imgEntries.length) {
+      for (const [mPath, mBytes] of imgEntries.slice(0, 30)) {
+        try {
+          const emb = await embedRawMediaForPdf(outDoc, mBytes, mPath);
+          const pg = outDoc.addPage([595, 842]);
+          const sc = Math.min(555 / emb.width, 802 / emb.height);
+          const dw = emb.width * sc, dh = emb.height * sc;
+          pg.drawImage(emb, { x: (595 - dw) / 2, y: (842 - dh) / 2, width: dw, height: dh });
+        } catch {}
+      }
+      if (outDoc.getPageCount() > 0) return await outDoc.save();
+    }
+    throw new Error(`No embedded PDF or preview images found in ${f.name}. Export as PDF from Apple Pages/Keynote/Numbers first.`);
+  }
+
   if (lower.endsWith(".pptx")) {
     const archive = await extractZipArchive(f.bytes, false);
     const { aspect, slides } = parseVisualPptx(archive);
@@ -3615,11 +3683,12 @@ async function renderReader() {
         : Math.min(1.35, fitWidthScale);
     const renderScale = state.readerZoom * fitScale;
     const vp = pg.getViewport({ scale: renderScale });
-    const maxCanvasPixels = state.lowRam ? 4_000_000 : 16_000_000;
-    const maxCanvasSide = state.lowRam ? 4096 : 8192;
+    const maxCanvasPixels = state.lowRam || OS_PROFILE.isIOS ? 4_000_000 : 16_000_000;
+    const maxCanvasSide = state.lowRam || OS_PROFILE.isIOS ? 4096 : 8192;
+    const dprCap = state.lowRam ? 1 : OS_PROFILE.isMac ? 2.0 : 2.5;
     const dpr = Math.min(
       window.devicePixelRatio || 1,
-      state.lowRam ? 1 : 2.5,
+      dprCap,
       Math.sqrt(maxCanvasPixels / (vp.width * vp.height)),
       maxCanvasSide / vp.width,
       maxCanvasSide / vp.height,
@@ -6909,8 +6978,11 @@ async function renderIntegrity() {
     });
   }
 
+  const isMobileCmdBlocked = () =>
+    !OS_PROFILE.isMac && !OS_PROFILE.isWindows && (OS_PROFILE.isCoarseTouch || window.innerWidth <= 768);
+
   function openCmd() {
-    if (window.innerWidth <= 768) return;
+    if (isMobileCmdBlocked()) return;
     modal.hidden = false;
     input.value = "";
     activeIdx = 0;
@@ -6947,7 +7019,7 @@ async function renderIntegrity() {
   });
 
   window.addEventListener("keydown", e => {
-    if (window.innerWidth <= 768) return;
+    if (isMobileCmdBlocked()) return;
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
       e.preventDefault();
       if (modal.hidden) openCmd();
