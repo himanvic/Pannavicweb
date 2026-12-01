@@ -1,4 +1,4 @@
-const CACHE_NAME = "pannavicweb-offline-v55";
+const CACHE_NAME = "pannavicweb-offline-v56";
 const PRECACHE_ASSETS = [
   "./",
   "./styles.css",
@@ -44,6 +44,13 @@ const PRECACHE_ASSETS = [
   "./vendor/qpdf/dist/wasm/meta.mjs",
   "./vendor/qpdf/dist/wasm/qpdf.mjs",
   "./vendor/qpdf/dist/wasm/qpdf.wasm",
+  "./vendor/ocr/tesseract.min.js",
+  "./vendor/ocr/worker.min.js",
+  "./vendor/ocr/tesseract-core-simd-lstm.wasm.js",
+  "./vendor/ocr/tesseract-core-simd-lstm.wasm",
+  "./vendor/ocr/tesseract-core-lstm.wasm.js",
+  "./vendor/ocr/tesseract-core-lstm.wasm",
+  "./vendor/ocr/eng.traineddata.gz",
 ];
 
 function cleanResponse(resp) {

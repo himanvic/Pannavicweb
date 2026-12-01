@@ -92,6 +92,75 @@ async function createQpdfEngine() {
   return createQpdf();
 }
 
+let _ocrScriptPromise = null;
+let _ocrWorker = null;
+async function ensureOcrWorker() {
+  if (_ocrWorker) return _ocrWorker;
+  if (!_ocrScriptPromise) {
+    _ocrScriptPromise = new Promise((resolve, reject) => {
+      if (window.Tesseract) return resolve(window.Tesseract);
+      const s = document.createElement("script");
+      s.src = "./vendor/ocr/tesseract.min.js";
+      s.onload = () => resolve(window.Tesseract);
+      s.onerror = () => reject(new Error("Failed to load local OCR engine."));
+      document.head.appendChild(s);
+    });
+  }
+  const Tess = await _ocrScriptPromise;
+  _ocrWorker = await Tess.createWorker("eng", 1, {
+    workerPath: "./vendor/ocr/worker.min.js",
+    corePath: "./vendor/ocr/",
+    langPath: "./vendor/ocr",
+    workerBlobURL: false,
+    cacheMethod: "none",
+    gzip: true,
+  });
+  return _ocrWorker;
+}
+
+function terminateOcrWorker() {
+  if (_ocrWorker) {
+    try { _ocrWorker.terminate(); } catch {}
+    _ocrWorker = null;
+  }
+}
+
+function applyAdaptiveScanThreshold(ctx, w, h) {
+  const imgData = ctx.getImageData(0, 0, w, h);
+  const d = imgData.data;
+  const gray = new Uint8Array(w * h);
+  const integral = new Int32Array((w + 1) * (h + 1));
+  for (let y = 0; y < h; y++) {
+    let rowSum = 0;
+    for (let x = 0; x < w; x++) {
+      const idx = (y * w + x) * 4;
+      const g = (0.299 * d[idx] + 0.587 * d[idx + 1] + 0.114 * d[idx + 2]) | 0;
+      gray[y * w + x] = g;
+      rowSum += g;
+      integral[(y + 1) * (w + 1) + (x + 1)] = integral[y * (w + 1) + (x + 1)] + rowSum;
+    }
+  }
+  const r = Math.max(8, Math.min(24, Math.round(Math.min(w, h) * 0.018)));
+  for (let y = 0; y < h; y++) {
+    const y0 = Math.max(0, y - r), y1 = Math.min(h - 1, y + r);
+    for (let x = 0; x < w; x++) {
+      const x0 = Math.max(0, x - r), x1 = Math.min(w - 1, x + r);
+      const count = (y1 - y0 + 1) * (x1 - x0 + 1);
+      const sum =
+        integral[(y1 + 1) * (w + 1) + (x1 + 1)] -
+        integral[y0 * (w + 1) + (x1 + 1)] -
+        integral[(y1 + 1) * (w + 1) + x0] +
+        integral[y0 * (w + 1) + x0];
+      const localMean = sum / count;
+      const g = gray[y * w + x];
+      const val = g < localMean * 0.88 ? Math.max(0, (g * 0.55) | 0) : 255;
+      const idx = (y * w + x) * 4;
+      d[idx] = d[idx + 1] = d[idx + 2] = val;
+    }
+  }
+  ctx.putImageData(imgData, 0, 0);
+}
+
 // ---------------- Theme Dropdown (Auto System | Light | Dark) & Service Worker ----------------
 const root = document.documentElement;
 const systemMedia = window.matchMedia("(prefers-color-scheme: dark)");
@@ -933,6 +1002,7 @@ function wipeSessionMemory() {
   state.readerStrokes = {};
   state.readerTexts = {};
   state.readerSigs = {};
+  terminateOcrWorker();
   state.readerDrawerOpen = false;
   state.readerDrawerTab = "pages";
   state.readerFindOpen = false;
@@ -3015,6 +3085,7 @@ async function handleIncomingFiles(fileList) {
   state.readerStrokes = {};
   state.readerTexts = {};
   state.readerSigs = {};
+  terminateOcrWorker();
   state.readerDrawerOpen = false;
   state.readerDrawerTab = "pages";
   state.readerFindOpen = false;
@@ -3156,6 +3227,7 @@ document
   state.readerStrokes = {};
   state.readerTexts = {};
   state.readerSigs = {};
+  terminateOcrWorker();
   state.readerDrawerOpen = false;
   state.readerDrawerTab = "pages";
   state.readerFindOpen = false;
@@ -3603,8 +3675,9 @@ async function renderReader() {
       effectivePdf
         ? `
       <div class="grouped-panel" style="margin-top:10px;">
-        <span class="section-cap">PAGE EXPORT &amp; FORMS</span>
+        <span class="section-cap">PAGE EXPORT, OCR &amp; FORMS</span>
         <button class="btn-secondary" id="rdExportPngBtn" type="button" style="width:100%;">Save Page ${state.readerPage} as PNG</button>
+        <button class="btn-secondary" id="makeSearchablePdfBtn" type="button" style="width:100%;margin-top:6px;">Make Searchable PDF (OCR)</button>
         <div id="rdAcroFormBox" style="margin-top:8px;"></div>
       </div>
     `
@@ -4330,13 +4403,69 @@ async function renderReader() {
       .getElementById("extractPageTxtBtn")
       ?.addEventListener("click", async () => {
         const content = await pg.getTextContent();
-        state.readerTextOut =
-          content.items
-            .map((it) => it.str)
-            .join(" ")
-            .replace(/\s+/g, " ")
-            .trim() || "(No selectable text on this page)";
+        const direct = content.items
+          .map((it) => it.str)
+          .join(" ")
+          .replace(/\s+/g, " ")
+          .trim();
+        if (direct.length >= 5) {
+          state.readerTextOut = direct;
+          renderReader();
+          return;
+        }
+        try {
+          setStatus(`Running offline OCR on Page ${state.readerPage}...`);
+          const worker = await ensureOcrWorker();
+          const res = await worker.recognize(baseCanvas);
+          state.readerTextOut = (res?.data?.text || "").trim() || "(No text recognized on this page)";
+          setStatus(`OCR extracted text from Page ${state.readerPage}.`);
+        } catch (err) {
+          state.readerTextOut = `OCR unavailable: ${err?.message || "unable to initialize"}`;
+        }
         renderReader();
+      });
+    document
+      .getElementById("makeSearchablePdfBtn")
+      ?.addEventListener("click", async () => {
+        try {
+          setStatus("Initializing offline OCR engine...");
+          const worker = await ensureOcrWorker();
+          await ensurePdfLib();
+          const outDoc = await PDFDocument.create();
+          const ocrFont = await outDoc.embedFont(StandardFonts.Helvetica);
+          for (let p = 1; p <= pdfDoc.numPages; p++) {
+            setStatus(`OCR scanning page ${p} of ${pdfDoc.numPages}...`);
+            const pageObj = await pdfDoc.getPage(p);
+            const vpOcr = pageObj.getViewport({ scale: state.lowRam ? 1.3 : 1.7 });
+            const oc = document.createElement("canvas");
+            oc.width = vpOcr.width; oc.height = vpOcr.height;
+            await pageObj.render({ canvasContext: oc.getContext("2d"), viewport: vpOcr }).promise;
+            const res = await worker.recognize(oc);
+            const jpg = await canvasToBlobBytes(oc, "image/jpeg", 0.88);
+            freeCanvas(oc);
+            const emb = await outDoc.embedJpg(jpg);
+            const baseVp = pageObj.getViewport({ scale: 1 });
+            const np = outDoc.addPage([baseVp.width, baseVp.height]);
+            np.drawImage(emb, { x: 0, y: 0, width: baseVp.width, height: baseVp.height });
+            const words = res?.data?.words || [];
+            const sx = baseVp.width / Math.max(1, vpOcr.width);
+            const sy = baseVp.height / Math.max(1, vpOcr.height);
+            for (const w of words) {
+              const txt = safeAscii(w.text || "").trim();
+              if (!txt || !w.bbox) continue;
+              const bx = w.bbox.x0 * sx;
+              const by = baseVp.height - w.bbox.y1 * sy;
+              const bh = Math.max(6, (w.bbox.y1 - w.bbox.y0) * sy);
+              np.drawText(txt, { x: bx, y: by, size: bh * 0.85, font: ocrFont, color: rgb(0, 0, 0), opacity: 0 });
+            }
+            await yieldUi();
+          }
+          const saved = await outDoc.save();
+          triggerDownload(saved, pdfFile.name.replace(/\.pdf$/i, "") + "_searchable.pdf");
+          setStatus(`Exported searchable PDF (${fmtSize(saved.length)}).`);
+        } catch (err) {
+          setStatus(`Searchable PDF failed: ${err?.message || "OCR error"}`);
+        }
       });
     document
       .getElementById("saveAnnotatedPdfBtn")
@@ -4918,14 +5047,7 @@ async function renderConvert() {
           const cctx = c.getContext("2d");
           cctx.drawImage(img, sx, sy, sw, sh, 0, 0, sw, sh);
           if (state.convertScanBoost) {
-            const imgData = cctx.getImageData(0, 0, sw, sh);
-            const d = imgData.data;
-            for (let i = 0; i < d.length; i += 4) {
-              const g = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
-              const boosted = Math.max(0, Math.min(255, (g - 128) * 1.65 + 148));
-              d[i] = d[i + 1] = d[i + 2] = boosted;
-            }
-            cctx.putImageData(imgData, 0, 0);
+            applyAdaptiveScanThreshold(cctx, sw, sh);
           }
           URL.revokeObjectURL(url);
           const jpg = await canvasToBlobBytes(c, "image/jpeg", 0.9);
@@ -5927,7 +6049,7 @@ function renderOrganize() {
       </div>
     ` : ""}
     <button class="btn-primary" id="exportMergedBtn" type="button" ${state.orgPages.length ? "" : "disabled"}>Export ${state.orgPages.length || ""} page${state.orgPages.length === 1 ? "" : "s"} as PDF</button>
-    ${state.orgPages.length > 1 ? `<button class="btn-secondary" id="reversePagesBtn" type="button">Reverse page order</button>` : ""}
+    ${state.orgPages.length > 1 ? `<button class="btn-secondary" id="reversePagesBtn" type="button">Reverse page order</button><button class="btn-secondary" id="orgRemoveBlankBtn" type="button" style="margin-top:6px;">Remove Blank Pages</button>` : ""}
     <p class="tool-privacy-note">Pages are assembled on this device. Nothing is uploaded.</p>
   `;
 
@@ -6104,6 +6226,34 @@ function renderOrganize() {
   document.getElementById("reversePagesBtn")?.addEventListener("click", () => {
     state.orgPages.reverse();
     renderOrganize();
+  });
+  document.getElementById("orgRemoveBlankBtn")?.addEventListener("click", async () => {
+    const keep = [];
+    let removed = 0;
+    for (const pg of state.orgPages) {
+      if (pg.kind === "blank") { keep.push(pg); continue; }
+      try {
+        const img = new Image();
+        img.src = pg.thumbUrl;
+        await new Promise((r, j) => { img.onload = r; img.onerror = j; });
+        const c = document.createElement("canvas");
+        c.width = 48; c.height = 64;
+        const cx = c.getContext("2d");
+        cx.drawImage(img, 0, 0, 48, 64);
+        const px = cx.getImageData(0, 0, 48, 64).data;
+        let darkCount = 0;
+        for (let i = 0; i < px.length; i += 4) {
+          if (px[i] < 242 || px[i + 1] < 242 || px[i + 2] < 242) darkCount++;
+        }
+        if (darkCount / (48 * 64) < 0.006) removed++;
+        else keep.push(pg);
+      } catch {
+        keep.push(pg);
+      }
+    }
+    state.orgPages = keep;
+    renderOrganize();
+    setStatus(removed ? `Removed ${removed} blank page(s).` : "No blank pages detected.");
   });
   document.getElementById("orgKeepRangeBtn")?.addEventListener("click", () => {
     const set = parsePageRangeList(document.getElementById("orgRangeInput")?.value, state.orgPages.length);
@@ -6659,6 +6809,7 @@ async function renderIntegrity() {
       (isPdf && !isAlreadyLockedPdf) || isImg
         ? `
       <button class="btn-secondary" id="scrubMetaBtn" style="margin-top:8px;" type="button">${isPdf ? "Flatten PDF &amp; Remove Hidden Content" : "Remove Image Metadata &amp; Download Clean"}</button>
+      ${isPdf ? `<button class="btn-secondary" id="purgePdfHistoryBtn" style="margin-top:6px;" type="button">Purge Deleted Objects &amp; History (QPDF)</button>` : ""}
     `
         : ""
     }
@@ -6723,7 +6874,10 @@ async function renderIntegrity() {
 
   workspaceStage.innerHTML = `
     <div class="stat-card">
-      <div style="font-weight:700;">Local SHA-256 Checksum</div>
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+        <span style="font-weight:700;">Local SHA-256 Checksum</span>
+        <button class="chip-btn" id="downloadShaReceiptBtn" type="button">Download .sha256 Receipt</button>
+      </div>
       <code style="word-break:break-all;">${sha}</code>
     </div>
     ${
@@ -6741,7 +6895,29 @@ async function renderIntegrity() {
     wipeSessionMemory();
     if (primaryInput) primaryInput.value = "";
     renderCurrentTool();
-    setStatus(`Shredded ${freed} from browser memory.`);
+    setStatus(`Shredded ${freed} from browser memory & terminated workers.`);
+  });
+
+  document.getElementById("downloadShaReceiptBtn")?.addEventListener("click", () => {
+    const receipt = `Pannavic Web SHA-256 Integrity Receipt\nFile: ${f.name}\nSize: ${f.bytes.length} bytes (${fmtSize(f.bytes.length)})\nSHA-256: ${sha}\nTimestamp: ${new Date().toISOString()}\n`;
+    triggerDownload(receipt, `${f.name}.sha256.txt`, "text/plain; charset=utf-8");
+  });
+
+  document.getElementById("purgePdfHistoryBtn")?.addEventListener("click", async () => {
+    let qpdf;
+    const rawIn = f.bytes.slice();
+    try {
+      setStatus("Purging incremental revisions & deleted PDF objects via QPDF...");
+      qpdf = await createQpdfEngine();
+      const out = await qpdf.linearize(rawIn);
+      triggerDownload(out, f.name.replace(/\.pdf$/i, "") + "_purged.pdf");
+      setStatus(`Purged PDF history (${fmtSize(out.length)}).`);
+    } catch (err) {
+      setStatus(err?.message || "Unable to purge PDF history.");
+    } finally {
+      rawIn.fill(0);
+      try { qpdf?.destroy(); } catch {}
+    }
   });
 
   document.getElementById("saveMetaEditBtn")?.addEventListener("click", async () => {
