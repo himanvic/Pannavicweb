@@ -3427,3 +3427,351 @@ body.reader-immersive .reader-canvas-wrap canvas {
     bottom: 68px;
   }
 }
+
+/* ============================================================
+   STITCH FOLIO OFFICE, SLIDE, SPREADSHEET, IMAGE & CODE VIEWERS
+   ============================================================ */
+.folio-office-shell {
+  flex: 1;
+  min-height: calc(100vh - 48px);
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+}
+.folio-segmented {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border-radius: 9px;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  gap: 2px;
+}
+.folio-seg-btn {
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 6px;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.folio-seg-btn.active {
+  background: var(--surface-solid);
+  color: var(--text);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+}
+
+/* Word (.docx) Outline & Paper */
+.folio-doc-stage {
+  flex: 1;
+  overflow: auto;
+  padding: 28px 20px;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+}
+.folio-doc-paper {
+  width: 100%;
+  max-width: 816px;
+  background: #ffffff;
+  color: #181c23;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 44px 52px;
+  box-shadow: 0 16px 40px rgba(15, 23, 42, 0.1);
+  transform-origin: top center;
+}
+.folio-doc-paper.is-reading {
+  max-width: 68ch;
+}
+.folio-doc-paper.tone-sepia {
+  background: #f6eed9;
+  color: #3a2e1d;
+}
+.folio-doc-paper.tone-night {
+  background: #141923;
+  color: #e2e8f0;
+  border-color: #2d3038;
+}
+.folio-outline-link {
+  display: block;
+  padding: 6px 10px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  color: var(--muted);
+  text-decoration: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.folio-outline-link:hover {
+  background: var(--surface-solid);
+  color: var(--text);
+}
+.folio-outline-link.is-sub {
+  padding-left: 20px;
+  font-size: 12px;
+}
+.folio-rail-stats {
+  margin-top: auto;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  font-size: 11.5px;
+  color: var(--muted);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+/* PowerPoint (.pptx) Slide Strip & Stage */
+.folio-slide-strip {
+  width: 210px;
+  flex: 0 0 210px;
+  border-right: 1px solid var(--border);
+  background: var(--surface-alt);
+  padding: 12px 10px;
+  max-height: calc(100vh - 48px);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.folio-slide-thumb {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  width: 100%;
+  padding: 4px;
+  border: none;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+.folio-slide-thumb-num {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  color: var(--muted);
+  padding-top: 4px;
+  min-width: 18px;
+}
+.folio-slide-thumb-box {
+  flex: 1;
+  aspect-ratio: 16 / 9;
+  border-radius: 6px;
+  border: 2px solid var(--border);
+  background: #ffffff;
+  color: #181c23;
+  padding: 6px;
+  font-size: 9px;
+  line-height: 1.25;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+.folio-slide-thumb.active .folio-slide-thumb-box {
+  border-color: var(--folio-accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--folio-accent) 25%, transparent);
+}
+.folio-pptx-stage {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  overflow: auto;
+  position: relative;
+}
+
+/* Spreadsheet (.xlsx / .csv) Formula Strip, Grid & Sheet Tabs */
+.folio-sheet-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: var(--surface-solid);
+  border: 1px solid var(--border);
+  width: min(320px, 32vw);
+}
+.folio-sheet-search input {
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font-size: 12.5px;
+  width: 100%;
+  outline: none;
+}
+.folio-fx-bar {
+  height: 36px;
+  padding: 0 14px;
+  background: var(--surface-solid);
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+}
+.folio-fx-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+.folio-fx-coord {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+}
+.folio-fx-val {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.folio-grid-scroll {
+  flex: 1;
+  overflow: auto;
+  background: var(--surface-solid);
+}
+.folio-grid-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+.folio-grid-table th,
+.folio-grid-table td {
+  border: 1px solid var(--border);
+  padding: 6px 10px;
+  text-align: left;
+  white-space: nowrap;
+  max-width: 280px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.folio-grid-table.is-wrapped td {
+  white-space: normal;
+  word-break: break-word;
+}
+.folio-grid-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  background: var(--surface-alt);
+  color: var(--muted);
+  font-weight: 700;
+  cursor: pointer;
+}
+.folio-grid-table .folio-row-num {
+  position: sticky;
+  left: 0;
+  z-index: 4;
+  background: var(--surface-alt);
+  color: var(--muted);
+  text-align: center;
+  width: 44px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+}
+.folio-grid-table td.is-selected-cell {
+  outline: 2px solid var(--folio-accent);
+  outline-offset: -2px;
+  background: color-mix(in srgb, var(--primary-soft) 35%, transparent);
+}
+.folio-sheet-tabs {
+  height: 36px;
+  padding: 0 12px;
+  background: var(--surface-alt);
+  border-top: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+}
+.folio-sheet-tab {
+  height: 26px;
+  padding: 0 12px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.folio-sheet-tab.active {
+  background: var(--surface-solid);
+  border-color: var(--border);
+  color: var(--primary);
+}
+
+/* Image & Code/Markdown Viewers */
+.folio-image-stage {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 72px 24px 24px;
+  overflow: auto;
+  position: relative;
+}
+.folio-image-stage img {
+  max-width: 100%;
+  max-height: calc(100vh - 110px);
+  border-radius: 8px;
+  box-shadow: 0 16px 40px rgba(15, 23, 42, 0.16);
+  transition: transform 0.15s ease;
+}
+.folio-code-stage {
+  flex: 1;
+  overflow: auto;
+  padding: 24px;
+  display: flex;
+  justify-content: center;
+}
+.folio-code-card {
+  width: 100%;
+  max-width: 920px;
+  background: var(--surface-solid);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 20px 24px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 13px;
+  line-height: 1.6;
+  overflow-x: auto;
+  margin: 0;
+}
+
+@media (max-width: 900px) {
+  .folio-doc-paper {
+    padding: 22px 18px;
+  }
+  .folio-slide-strip {
+    position: fixed;
+    left: 0;
+    top: 48px;
+    bottom: 0;
+    z-index: 35;
+    box-shadow: 12px 0 32px rgba(15, 23, 42, 0.22);
+  }
+  .folio-sheet-search {
+    width: 160px;
+  }
+  .folio-image-stage {
+    padding: 16px 12px 76px;
+  }
+}
