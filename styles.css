@@ -1495,7 +1495,7 @@ select:focus-visible,
 
 .reader-viewport {
   max-height: 76dvh;
-  padding: clamp(18px, 3vw, 36px);
+  padding: clamp(12px, 2vw, 22px);
   border-radius: 18px;
   background: #edf1f7;
 }

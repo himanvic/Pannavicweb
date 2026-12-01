@@ -3604,8 +3604,8 @@ async function renderReader() {
     );
     const fsActive = document.fullscreenElement === workspaceStage;
     const availableHeight = Math.max(
-      280,
-      window.innerHeight - (fsActive ? 145 : window.innerWidth <= 760 ? 270 : 285),
+      220,
+      window.innerHeight - (fsActive ? 185 : window.innerWidth <= 760 ? 340 : 405),
     );
     const fitWidthScale = availableWidth / baseViewport.width;
     const fitPageScale = Math.min(fitWidthScale, availableHeight / baseViewport.height);
