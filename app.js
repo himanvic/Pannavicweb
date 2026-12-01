@@ -895,6 +895,13 @@ function wipeSessionMemory() {
   state.redactRects = {};
   state.readerStrokes = {};
   state.readerTexts = {};
+  state.readerSigs = {};
+  state.readerDrawerOpen = false;
+  state.readerDrawerTab = "pages";
+  state.readerFindOpen = false;
+  state.readerFindQuery = "";
+  state.readerFindMatches = [];
+  state.readerFindIdx = 0;
   for (const pg of state.orgPages) {
     if (pg.thumbUrl?.startsWith("blob:")) URL.revokeObjectURL(pg.thumbUrl);
   }
@@ -2739,10 +2746,9 @@ const TOOL_META = {
     title: "Target-KB Compress",
     insTitle: "Compression Target",
     accept: ".pdf,image/*",
-    multiple: false,
-    dropTitle: "Drop a PDF or Photo (JPG/PNG) Here",
-    dropSub:
-      "Binary-search compression shrinks files under your exact KB limit locally.",
+    multiple: true,
+    dropTitle: "Drop PDFs or Photos (JPG/PNG) Here",
+    dropSub: "Binary-search compression shrinks single or batch files under your exact KB limit locally.",
   },
   printsaver: {
     title: "Print-Saver Filter",
@@ -2940,6 +2946,13 @@ async function handleIncomingFiles(fileList) {
   state.redactRects = {};
   state.readerStrokes = {};
   state.readerTexts = {};
+  state.readerSigs = {};
+  state.readerDrawerOpen = false;
+  state.readerDrawerTab = "pages";
+  state.readerFindOpen = false;
+  state.readerFindQuery = "";
+  state.readerFindMatches = [];
+  state.readerFindIdx = 0;
   state.redactPage = 1;
   state.readerPage = 1;
   state.readerTextOut = "";
@@ -3074,6 +3087,13 @@ document
     state.redactRects = {};
   state.readerStrokes = {};
   state.readerTexts = {};
+  state.readerSigs = {};
+  state.readerDrawerOpen = false;
+  state.readerDrawerTab = "pages";
+  state.readerFindOpen = false;
+  state.readerFindQuery = "";
+  state.readerFindMatches = [];
+  state.readerFindIdx = 0;
     state.redactPage = 1;
     state.readerPage = 1;
     state.readerStrokes = {};
@@ -3500,6 +3520,8 @@ async function renderReader() {
   state.readerRotate = state.readerRotate || 0;
   state.readerStrokes = state.readerStrokes || {};
   state.readerTexts = state.readerTexts || {};
+  state.readerSigs = state.readerSigs || {};
+  state.readerDrawerTab = state.readerDrawerTab || "pages";
   const pillEl = document.getElementById("inspectorPill");
   if (pillEl) pillEl.textContent = f ? fmtSize(f.bytes.length) : "Ready";
 
@@ -3510,11 +3532,19 @@ async function renderReader() {
       <div class="stat-row"><span>Size</span><strong>${f ? fmtSize(f.bytes.length) : "—"}</strong></div>
     </div>
     ${
-      isDocx || isPptx || isXlsx || isLegacyXls || isCsv || isTextLike
+      effectivePdf
         ? `
+      <div class="grouped-panel" style="margin-top:10px;">
+        <span class="section-cap">PAGE EXPORT &amp; FORMS</span>
+        <button class="btn-secondary" id="rdExportPngBtn" type="button" style="width:100%;">Save Page ${state.readerPage} as PNG</button>
+        <div id="rdAcroFormBox" style="margin-top:8px;"></div>
+      </div>
+    `
+        : isDocx || isPptx || isXlsx || isLegacyXls || isCsv || isTextLike
+          ? `
       <button class="btn-primary" id="readerOfficeToPdfBtn" style="margin-top:10px;" type="button">Export Document as PDF</button>
     `
-        : ""
+          : ""
     }
   `;
 
@@ -3644,6 +3674,12 @@ async function renderReader() {
         ctx.fillText(t.text, t.x * c.width, t.y * c.height);
         ctx.restore();
       }
+      for (const sg of state.readerSigs[state.readerPage] || []) {
+        if (!sg.img) continue;
+        const sw = Math.max(40, c.width * (sg.w || 0.22));
+        const sh = sw * (sg.img.naturalHeight / Math.max(1, sg.img.naturalWidth));
+        ctx.drawImage(sg.img, sg.x * c.width - sw / 2, sg.y * c.height - sh / 2, sw, sh);
+      }
     }
     repaintReaderCanvas();
 
@@ -3665,8 +3701,11 @@ async function renderReader() {
               <span id="rdZoomValue">${Math.round(state.readerZoom * 100)}%</span>
               <button class="chip-btn" id="rdZoomIn" type="button" aria-label="Zoom in">+</button>
             </div>
+            <button class="chip-btn ${state.readerDrawerOpen ? "active" : ""}" id="rdPagesToggle" type="button" title="Toggle page thumbnails and bookmarks">Pages</button>
+            <button class="chip-btn ${state.readerFindOpen ? "active" : ""}" id="rdFindToggle" type="button" title="Find text in PDF">Find</button>
             <button class="chip-btn ${state.readerFitMode === "page" ? "active" : ""}" id="rdFitBtn" type="button" title="Toggle Fit Page / Fit Width">${state.readerFitMode === "page" ? "Fit Page" : "Fit Width"}</button>
             <button class="chip-btn" id="rdRotateBtn" type="button" title="Rotate page view 90 degrees" aria-label="Rotate page view">&#8635; ${state.readerRotate}&deg;</button>
+            <button class="chip-btn" id="rdPresentBtn" type="button" title="Presentation slideshow mode">Present</button>
             <span id="readerFullscreenSlot"></span>
           </div>
           <div class="reader-tool-actions">
@@ -3682,6 +3721,7 @@ async function renderReader() {
             <button class="chip-btn ${state.readerCursorMode === "draw" ? "active" : ""}" aria-pressed="${state.readerCursorMode === "draw"}" data-rcur="draw" type="button">Ink</button>
             <button class="chip-btn ${state.readerCursorMode === "hilite" ? "active" : ""}" aria-pressed="${state.readerCursorMode === "hilite"}" data-rcur="hilite" type="button">Highlight</button>
             <button class="chip-btn ${state.readerCursorMode === "text" ? "active" : ""}" aria-pressed="${state.readerCursorMode === "text"}" data-rcur="text" type="button">Text</button>
+            <button class="chip-btn ${state.readerCursorMode === "sign" ? "active" : ""}" aria-pressed="${state.readerCursorMode === "sign"}" data-rcur="sign" type="button">Sign</button>
             <button class="chip-btn ${state.readerCursorMode === "erase" ? "active" : ""}" aria-pressed="${state.readerCursorMode === "erase"}" data-rcur="erase" type="button">Eraser</button>
             <button class="chip-btn" id="undoInkBtn" type="button" title="Undo last stroke">Undo</button>
           </div>
@@ -3735,9 +3775,35 @@ async function renderReader() {
             </label>
           </div>
         ` : ""}
+        ${state.readerFindOpen ? `
+          <div class="reader-find-bar" role="search" aria-label="Find text in PDF">
+            <label class="sr-only" for="rdFindInput">Search PDF text</label>
+            <input id="rdFindInput" type="search" placeholder="Find word or phrase in PDF..." value="${escapeHtml(state.readerFindQuery || "")}" />
+            <button class="chip-btn" id="rdFindGo" type="button">Search</button>
+            <span id="rdFindCount" style="font-size:12px;font-weight:700;color:var(--muted);">${state.readerFindMatches?.length ? `${state.readerFindIdx + 1} / ${state.readerFindMatches.length} pages` : ""}</span>
+            <button class="chip-btn" id="rdFindPrev" type="button" ${state.readerFindMatches?.length > 1 ? "" : "disabled"}>&uarr;</button>
+            <button class="chip-btn" id="rdFindNext" type="button" ${state.readerFindMatches?.length > 1 ? "" : "disabled"}>&darr;</button>
+          </div>
+        ` : ""}
+        ${state.readerCursorMode === "sign" ? `
+          <div class="reader-style-bar" aria-label="Signature stamp pad">
+            <span style="font-size:12px;font-weight:700;color:var(--muted);">Draw signature below, then click anywhere on the PDF page to stamp:</span>
+            <canvas class="sig-pad-canvas" id="rdSigPad" width="380" height="110"></canvas>
+            <button class="chip-btn" id="rdSigClear" type="button">Clear Pad</button>
+          </div>
+        ` : ""}
       </div>
-      <div class="reader-viewport tone-${state.readerTone} ${state.readerCursorMode === "pan" ? "mode-pan" : "mode-draw"}" id="rdViewport">
-        <div class="reader-canvas-wrap" id="rdCanvasHost" style="${state.readerRotate ? `transform:rotate(${state.readerRotate}deg);` : ""}"></div>
+      <div class="reader-body-split ${state.readerDrawerOpen ? "has-drawer" : ""}">
+        <aside class="reader-drawer" id="rdDrawer" ${state.readerDrawerOpen ? "" : "hidden"} aria-label="PDF pages and bookmarks">
+          <div class="reader-drawer-tabs">
+            <button class="chip-btn ${state.readerDrawerTab === "pages" ? "active" : ""}" id="rdTabPages" type="button">Pages</button>
+            <button class="chip-btn ${state.readerDrawerTab === "outline" ? "active" : ""}" id="rdTabOutline" type="button">Chapters</button>
+          </div>
+          <div id="rdDrawerBody" style="display:flex;flex-direction:column;gap:8px;"></div>
+        </aside>
+        <div class="reader-viewport tone-${state.readerTone} ${state.readerCursorMode === "pan" ? "mode-pan" : "mode-draw"}" id="rdViewport">
+          <div class="reader-canvas-wrap" id="rdCanvasHost" style="${state.readerRotate ? `transform:rotate(${state.readerRotate}deg);` : ""}"></div>
+        </div>
       </div>
       ${state.readerTextOut ? `<pre class="text-doc-view" style="margin-top:12px;">${escapeHtml(state.readerTextOut)}</pre>` : ""}
     `;
@@ -3758,6 +3824,7 @@ async function renderReader() {
     workspaceStage.querySelectorAll("[data-rtone]").forEach((button) => {
       button.addEventListener("click", () => {
         state.readerTone = button.dataset.rtone;
+        try { localStorage.setItem("pannavic_pref_tone", state.readerTone); } catch {}
         renderReader();
       });
     });
@@ -3776,6 +3843,163 @@ async function renderReader() {
       );
       renderReader();
     });
+
+    document.getElementById("rdPagesToggle")?.addEventListener("click", () => {
+      state.readerDrawerOpen = !state.readerDrawerOpen;
+      renderReader();
+    });
+    document.getElementById("rdFindToggle")?.addEventListener("click", () => {
+      state.readerFindOpen = !state.readerFindOpen;
+      renderReader();
+    });
+    document.getElementById("rdPresentBtn")?.addEventListener("click", async () => {
+      try {
+        workspaceStage?.classList.add("is-presenting");
+        if (!document.fullscreenElement) await workspaceStage?.requestFullscreen();
+      } catch {}
+    });
+    document.getElementById("rdTabPages")?.addEventListener("click", () => {
+      state.readerDrawerTab = "pages";
+      renderReader();
+    });
+    document.getElementById("rdTabOutline")?.addEventListener("click", () => {
+      state.readerDrawerTab = "outline";
+      renderReader();
+    });
+
+    // Populate Pages Thumbnails or Chapters Outline Drawer lazily
+    if (state.readerDrawerOpen) {
+      const drawerBody = document.getElementById("rdDrawerBody");
+      if (drawerBody) {
+        if (state.readerDrawerTab === "outline") {
+          pdfDoc.getOutline().then(async outline => {
+            if (!outline?.length) {
+              drawerBody.innerHTML = `<p style="font-size:12px;color:var(--muted);margin:6px;">No embedded chapters in this PDF.</p>`;
+              return;
+            }
+            drawerBody.innerHTML = "";
+            for (const item of outline.slice(0, 60)) {
+              const btn = document.createElement("button");
+              btn.type = "button";
+              btn.className = "reader-outline-btn";
+              btn.textContent = item.title || "Section";
+              btn.addEventListener("click", async () => {
+                try {
+                  let dest = item.dest;
+                  if (typeof dest === "string") dest = await pdfDoc.getDestination(dest);
+                  if (Array.isArray(dest) && dest[0]) {
+                    const idx = await pdfDoc.getPageIndex(dest[0]);
+                    state.readerPage = idx + 1;
+                    renderReader();
+                  }
+                } catch {}
+              });
+              drawerBody.appendChild(btn);
+            }
+          }).catch(() => {
+            drawerBody.innerHTML = `<p style="font-size:12px;color:var(--muted);margin:6px;">Unable to read outline.</p>`;
+          });
+        } else {
+          (async () => {
+            drawerBody.innerHTML = "";
+            const limit = Math.min(pdfDoc.numPages, 40);
+            for (let p = 1; p <= limit; p++) {
+              if (renderGeneration !== readerRenderGeneration || !state.readerDrawerOpen) break;
+              const btn = document.createElement("button");
+              btn.type = "button";
+              btn.className = `reader-thumb-btn ${p === state.readerPage ? "active" : ""}`;
+              btn.innerHTML = `<span>Page ${p}</span>`;
+              btn.addEventListener("click", () => { state.readerPage = p; renderReader(); });
+              drawerBody.appendChild(btn);
+              try {
+                const tp = await pdfDoc.getPage(p);
+                const tvp = tp.getViewport({ scale: 0.22 });
+                const tc = document.createElement("canvas");
+                tc.width = tvp.width; tc.height = tvp.height;
+                await tp.render({ canvasContext: tc.getContext("2d"), viewport: tvp }).promise;
+                const img = document.createElement("img");
+                img.src = tc.toDataURL("image/jpeg", 0.65);
+                img.alt = `Page ${p} thumbnail`;
+                freeCanvas(tc);
+                btn.prepend(img);
+              } catch {}
+              await yieldUi();
+            }
+          })();
+        }
+      }
+    }
+
+    // Find Text in PDF
+    const runPdfSearch = async () => {
+      const q = (document.getElementById("rdFindInput")?.value || "").trim().toLowerCase();
+      state.readerFindQuery = q;
+      if (!q) { state.readerFindMatches = []; renderReader(); return; }
+      const matches = [];
+      for (let p = 1; p <= pdfDoc.numPages; p++) {
+        try {
+          const tp = await pdfDoc.getPage(p);
+          const tc = await tp.getTextContent();
+          const txt = tc.items.map(i => i.str).join(" ").toLowerCase();
+          if (txt.includes(q)) matches.push(p);
+        } catch {}
+      }
+      state.readerFindMatches = matches;
+      state.readerFindIdx = 0;
+      if (matches.length) {
+        state.readerPage = matches[0];
+        setStatus(`Found "${q}" on ${matches.length} page(s).`);
+      } else {
+        setStatus(`No matches for "${q}".`);
+      }
+      renderReader();
+    };
+    document.getElementById("rdFindGo")?.addEventListener("click", runPdfSearch);
+    document.getElementById("rdFindInput")?.addEventListener("keydown", e => {
+      if (e.key === "Enter") { e.preventDefault(); runPdfSearch(); }
+    });
+    document.getElementById("rdFindPrev")?.addEventListener("click", () => {
+      if (!state.readerFindMatches?.length) return;
+      state.readerFindIdx = (state.readerFindIdx - 1 + state.readerFindMatches.length) % state.readerFindMatches.length;
+      state.readerPage = state.readerFindMatches[state.readerFindIdx];
+      renderReader();
+    });
+    document.getElementById("rdFindNext")?.addEventListener("click", () => {
+      if (!state.readerFindMatches?.length) return;
+      state.readerFindIdx = (state.readerFindIdx + 1) % state.readerFindMatches.length;
+      state.readerPage = state.readerFindMatches[state.readerFindIdx];
+      renderReader();
+    });
+
+    // Quick Signature Pad
+    const sigPad = document.getElementById("rdSigPad");
+    if (sigPad) {
+      const sctx = sigPad.getContext("2d");
+      sctx.strokeStyle = "#0F172A";
+      sctx.lineWidth = 2.6;
+      sctx.lineCap = "round";
+      let drawingSig = false;
+      sigPad.addEventListener("pointerdown", e => {
+        drawingSig = true;
+        const r = sigPad.getBoundingClientRect();
+        sctx.beginPath();
+        sctx.moveTo((e.clientX - r.left) * (sigPad.width / r.width), (e.clientY - r.top) * (sigPad.height / r.height));
+      });
+      sigPad.addEventListener("pointermove", e => {
+        if (!drawingSig) return;
+        const r = sigPad.getBoundingClientRect();
+        sctx.lineTo((e.clientX - r.left) * (sigPad.width / r.width), (e.clientY - r.top) * (sigPad.height / r.height));
+        sctx.stroke();
+      });
+      sigPad.addEventListener("pointerup", () => {
+        drawingSig = false;
+        state.readerSigUrl = sigPad.toDataURL("image/png");
+      });
+      document.getElementById("rdSigClear")?.addEventListener("click", () => {
+        sctx.clearRect(0, 0, sigPad.width, sigPad.height);
+        state.readerSigUrl = "";
+      });
+    }
 
     document.getElementById("rdFitBtn")?.addEventListener("click", () => {
       state.readerFitMode = state.readerFitMode === "page" ? "width" : "page";
@@ -3842,10 +4066,32 @@ async function renderReader() {
         state.readerTexts[state.readerPage] = tList.filter(t => Math.hypot(t.x - nx, t.y - ny) > 0.05);
         if (state.readerTexts[state.readerPage].length !== beforeT) changed = true;
       }
+      const sList = state.readerSigs[state.readerPage];
+      if (sList?.length) {
+        const beforeS = sList.length;
+        state.readerSigs[state.readerPage] = sList.filter(sg => Math.hypot(sg.x - nx, sg.y - ny) > 0.08);
+        if (state.readerSigs[state.readerPage].length !== beforeS) changed = true;
+      }
       if (changed) repaintReaderCanvas();
     };
     c.addEventListener("pointerdown", (e) => {
-      if (state.readerCursorMode === "pan") {
+      if (state.readerCursorMode === "sign") {
+        if (!state.readerSigUrl) {
+          setStatus("Draw a signature in the pad above first, then click the page to place it.");
+          return;
+        }
+        const b = c.getBoundingClientRect();
+        const nx = (e.clientX - b.left) / b.width;
+        const ny = (e.clientY - b.top) / b.height;
+        const img = new Image();
+        img.onload = () => {
+          state.readerSigs[state.readerPage] = state.readerSigs[state.readerPage] || [];
+          state.readerSigs[state.readerPage].push({ x: nx, y: ny, w: 0.22, dataUrl: state.readerSigUrl, img });
+          repaintReaderCanvas();
+          setStatus(`Placed signature on Page ${state.readerPage}.`);
+        };
+        img.src = state.readerSigUrl;
+      } else if (state.readerCursorMode === "pan") {
         panStart = {
           x: e.clientX,
           y: e.clientY,
@@ -3943,6 +4189,49 @@ async function renderReader() {
       repaintReaderCanvas();
     });
 
+    document.getElementById("rdExportPngBtn")?.addEventListener("click", async () => {
+      const pngBytes = await canvasToBlobBytes(c, "image/png", 1);
+      triggerDownload(pngBytes, `${pdfFile.name.replace(/\.pdf$/i, "")}_p${state.readerPage}.png`, "image/png");
+    });
+
+    // Detect & fill interactive PDF AcroForm fields locally
+    (async () => {
+      const formBox = document.getElementById("rdAcroFormBox");
+      if (!formBox) return;
+      try {
+        await ensurePdfLib();
+        const libDoc = await PDFDocument.load(pdfFile.bytes, { ignoreEncryption: true });
+        const form = libDoc.getForm();
+        const fields = form.getFields().slice(0, 15);
+        if (!fields.length) return;
+        formBox.innerHTML = `
+          <span class="section-cap" style="margin-top:6px;">FILLABLE FORM (${fields.length})</span>
+          <div style="display:flex;flex-direction:column;gap:6px;margin-top:6px;">
+            ${fields.map((fld, idx) => {
+              const nm = fld.getName();
+              const isChk = fld.constructor?.name === "PDFCheckBox";
+              return isChk
+                ? `<label style="font-size:12px;display:flex;align-items:center;gap:6px;"><input type="checkbox" data-ff-idx="${idx}" ${fld.isChecked?.() ? "checked" : ""} /> <span>${escapeHtml(nm)}</span></label>`
+                : `<label style="font-size:11px;color:var(--muted);">${escapeHtml(nm)}<input type="text" data-ff-idx="${idx}" value="${escapeHtml(fld.getText?.() || "")}" style="width:100%;margin-top:2px;padding:6px 8px;border-radius:8px;border:1px solid var(--border);background:var(--surface-solid);color:var(--text);font-size:12px;" /></label>`;
+            }).join("")}
+            <button class="btn-primary" id="rdSaveFormBtn" type="button" style="margin-top:4px;">Save Filled PDF</button>
+          </div>`;
+        document.getElementById("rdSaveFormBtn")?.addEventListener("click", async () => {
+          fields.forEach((fld, idx) => {
+            const el = formBox.querySelector(`[data-ff-idx="${idx}"]`);
+            if (!el) return;
+            try {
+              if (el.type === "checkbox") { if (el.checked) fld.check(); else fld.uncheck(); }
+              else fld.setText(el.value);
+            } catch {}
+          });
+          const out = await libDoc.save();
+          triggerDownload(out, pdfFile.name.replace(/\.pdf$/i, "") + "_filled.pdf");
+          setStatus("Saved filled PDF form.");
+        });
+      } catch {}
+    })();
+
     document.getElementById("rdPrev")?.addEventListener("click", () => {
       state.readerPage--;
       state.readerTextOut = "";
@@ -3964,6 +4253,7 @@ async function renderReader() {
     document.getElementById("clearInkBtn")?.addEventListener("click", () => {
       state.readerStrokes[state.readerPage] = [];
       state.readerTexts[state.readerPage] = [];
+      state.readerSigs[state.readerPage] = [];
       repaintReaderCanvas();
       setStatus(`Cleared markings on Page ${state.readerPage}.`);
     });
@@ -4022,6 +4312,12 @@ async function renderReader() {
             pctx.fillText(t.text, t.x * pc.width, t.y * pc.height);
             pctx.restore();
           }
+          for (const sg of state.readerSigs[p] || []) {
+            if (!sg.img) continue;
+            const sw = Math.max(40, pc.width * (sg.w || 0.22));
+            const sh = sw * (sg.img.naturalHeight / Math.max(1, sg.img.naturalWidth));
+            pctx.drawImage(sg.img, sg.x * pc.width - sw / 2, sg.y * pc.height - sh / 2, sw, sh);
+          }
           const jpg = await canvasToBlobBytes(pc, "image/jpeg", 0.9);
           freeCanvas(pc);
           const emb = await outDoc.embedJpg(jpg);
@@ -4035,7 +4331,7 @@ async function renderReader() {
           });
           await yieldUi();
         }
-        const saved = await outDoc.save();
+      const saved = await outDoc.save();
         triggerDownload(
           saved,
           f.name.replace(/\.pdf$/i, "") + "_annotated.pdf",
@@ -4199,20 +4495,62 @@ async function renderReader() {
       const sheets = isLegacyXls
         ? await parseXlsSheets(f.bytes)
         : parseXlsxSheets(await extractZipArchive(f.bytes, false));
-      workspaceStage.innerHTML =
-        sheets
-          .map(
-            (sh) => `
-        <div class="office-slide-card" style="margin-bottom:14px;">
-          <div class="office-slide-num">SHEET: ${escapeHtml(sh.name)} (${sh.rows.length} rows)</div>
-          <div class="csv-table-wrap">
-            <table class="csv-table">
-              <tbody>${sh.rows.map((r) => `<tr>${r.map((c) => `<td>${escapeHtml(c)}</td>`).join("")}</tr>`).join("")}</tbody>
-            </table>
+      const renderSheetsHtml = (query = "", sortCol = -1, sortAsc = true) => {
+        const q = query.trim().toLowerCase();
+        return sheets.map((sh, sIdx) => {
+          const head = sh.rows[0] || [];
+          let body = sh.rows.slice(1);
+          if (q) body = body.filter(r => r.some(c => String(c).toLowerCase().includes(q)));
+          if (sortCol >= 0) {
+            body = [...body].sort((a, b) => {
+              const av = String(a[sortCol] ?? "");
+              const bv = String(b[sortCol] ?? "");
+              const an = Number(av), bn = Number(bv);
+              if (av !== "" && bv !== "" && !Number.isNaN(an) && !Number.isNaN(bn)) return sortAsc ? an - bn : bn - an;
+              return sortAsc ? av.localeCompare(bv) : bv.localeCompare(av);
+            });
+          }
+          return `
+            <div class="office-slide-card" style="margin-bottom:14px;">
+              <div class="office-slide-num">SHEET: ${escapeHtml(sh.name)} (${body.length} rows)</div>
+              <div class="csv-table-wrap">
+                <table class="csv-table" data-sheet-idx="${sIdx}">
+                  <thead><tr>${head.map((c, ci) => `<th class="is-sortable" data-sort-col="${ci}" title="Click to sort">${escapeHtml(c)} ${sortCol === ci ? (sortAsc ? "&#9650;" : "&#9660;") : ""}</th>`).join("")}</tr></thead>
+                  <tbody>${body.map(r => `<tr>${r.map(c => `<td>${escapeHtml(c)}</td>`).join("")}</tr>`).join("")}</tbody>
+                </table>
+              </div>
+            </div>`;
+        }).join("") || "<p>No worksheet data found.</p>";
+      };
+      let sheetQuery = "", sortCol = -1, sortAsc = true;
+      const paintXlsx = () => {
+        workspaceStage.innerHTML = `
+          <div class="sheet-filter-bar">
+            <label class="sr-only" for="sheetSearchInput">Filter rows</label>
+            <input class="sheet-search-input" id="sheetSearchInput" type="search" placeholder="Search rows across sheets..." value="${escapeHtml(sheetQuery)}" />
+            <span style="font-size:12px;color:var(--muted);">Click any column header to sort</span>
           </div>
-        </div>`,
-          )
-          .join("") || "<p>No worksheet data found.</p>";
+          <div id="sheetsHost">${renderSheetsHtml(sheetQuery, sortCol, sortAsc)}</div>
+        `;
+        document.getElementById("sheetSearchInput")?.addEventListener("input", e => {
+          sheetQuery = e.target.value;
+          document.getElementById("sheetsHost").innerHTML = renderSheetsHtml(sheetQuery, sortCol, sortAsc);
+          bindSortHeaders();
+        });
+        const bindSortHeaders = () => {
+          workspaceStage.querySelectorAll("[data-sort-col]").forEach(th => {
+            th.addEventListener("click", () => {
+              const ci = Number(th.dataset.sortCol);
+              if (sortCol === ci) sortAsc = !sortAsc;
+              else { sortCol = ci; sortAsc = true; }
+              document.getElementById("sheetsHost").innerHTML = renderSheetsHtml(sheetQuery, sortCol, sortAsc);
+              bindSortHeaders();
+            });
+          });
+        };
+        bindSortHeaders();
+      };
+      paintXlsx();
     } catch (err) {
       console.error("Excel decode error:", err);
       workspaceStage.innerHTML = `<p style="color:var(--red);">Unable to decode this Excel workbook cleanly in-browser (${escapeHtml(err?.message || "Invalid workbook")}).</p>`;
@@ -4257,20 +4595,64 @@ async function renderReader() {
         .slice(0, 300)
         .map((r) => r.split(","));
       const head = rows[0] || [];
-      const body = rows.slice(1);
+      const origBody = rows.slice(1);
+      let csvQuery = "", csvSortCol = -1, csvSortAsc = true;
+      const paintCsv = () => {
+        const q = csvQuery.trim().toLowerCase();
+        let body = q ? origBody.filter(r => r.some(c => String(c).toLowerCase().includes(q))) : origBody;
+        if (csvSortCol >= 0) {
+          body = [...body].sort((a, b) => {
+            const av = String(a[csvSortCol] ?? ""), bv = String(b[csvSortCol] ?? "");
+            const an = Number(av), bn = Number(bv);
+            if (av !== "" && bv !== "" && !Number.isNaN(an) && !Number.isNaN(bn)) return csvSortAsc ? an - bn : bn - an;
+            return csvSortAsc ? av.localeCompare(bv) : bv.localeCompare(av);
+          });
+        }
+        const host = document.getElementById("csvHost");
+        if (host) {
+          host.innerHTML = `
+            <div class="csv-table-wrap">
+              <table class="csv-table">
+                <thead><tr>${head.map((cell, ci) => `<th class="is-sortable" data-csv-col="${ci}">${escapeHtml(cell)} ${csvSortCol === ci ? (csvSortAsc ? "&#9650;" : "&#9660;") : ""}</th>`).join("")}</tr></thead>
+                <tbody>${body.map((r) => `<tr>${r.map((c) => `<td>${escapeHtml(c)}</td>`).join("")}</tr>`).join("")}</tbody>
+              </table>
+            </div>`;
+          host.querySelectorAll("[data-csv-col]").forEach(th => {
+            th.addEventListener("click", () => {
+              const ci = Number(th.dataset.csvCol);
+              if (csvSortCol === ci) csvSortAsc = !csvSortAsc;
+              else { csvSortCol = ci; csvSortAsc = true; }
+              paintCsv();
+            });
+          });
+        }
+      };
       workspaceStage.innerHTML = `
-        <div class="csv-table-wrap">
-          <table class="csv-table">
-            <thead><tr>${head.map((cell) => `<th>${escapeHtml(cell)}</th>`).join("")}</tr></thead>
-            <tbody>${body.map((r) => `<tr>${r.map((c) => `<td>${escapeHtml(c)}</td>`).join("")}</tr>`).join("")}</tbody>
-          </table>
-        </div>`;
+        <div class="sheet-filter-bar">
+          <label class="sr-only" for="csvSearchInput">Filter CSV rows</label>
+          <input class="sheet-search-input" id="csvSearchInput" type="search" placeholder="Search CSV rows..." />
+          <span style="font-size:12px;color:var(--muted);">Click any column header to sort</span>
+        </div>
+        <div id="csvHost"></div>`;
+      paintCsv();
+      document.getElementById("csvSearchInput")?.addEventListener("input", e => { csvQuery = e.target.value; paintCsv(); });
     } else if (isJson) {
       let pretty = rawText;
       try {
         pretty = JSON.stringify(JSON.parse(rawText), null, 2);
       } catch {}
       workspaceStage.innerHTML = `<pre class="text-doc-view">${escapeHtml(pretty)}</pre>`;
+    } else if (lower.endsWith(".md")) {
+      const mdHtml = escapeHtml(rawText)
+        .replace(/^### (.+)$/gm, "<h3>$1</h3>")
+        .replace(/^## (.+)$/gm, "<h2>$1</h2>")
+        .replace(/^# (.+)$/gm, "<h1>$1</h1>")
+        .replace(/`([^`]+)`/g, "<code>$1</code>")
+        .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+        .replace(/^- (.+)$/gm, "<li>$1</li>")
+        .replace(/\n{2,}/g, "<br/><br/>")
+        .replace(/\n/g, "<br/>");
+      workspaceStage.innerHTML = `<div class="docx-paper">${mdHtml}</div>`;
     } else {
       workspaceStage.innerHTML = `<pre class="text-doc-view">${escapeHtml(rawText)}</pre>`;
     }
@@ -4316,7 +4698,21 @@ async function renderConvert() {
         </div>
       </div>
     `
-        : ""
+        : hasImgs
+          ? `
+      <div class="grouped-panel" style="margin-bottom:12px;">
+        <span class="section-cap">SCAN &amp; CROP</span>
+        <div class="preset-row">
+          <button class="chip-btn ${state.convertScanBoost ? "active" : ""}" id="toggleScanBoostBtn" type="button">B&amp;W Scan Boost: ${state.convertScanBoost ? "ON" : "OFF"}</button>
+          <button class="chip-btn ${state.convertFitA4 ? "active" : ""}" id="toggleConvertA4Btn" type="button">Fit A4: ${state.convertFitA4 ? "ON" : "OFF"}</button>
+        </div>
+        <div class="field-group" style="margin-top:8px;">
+          <label for="convertTrimPct">Smart Edge Crop (${state.convertTrimPct || 0}%)</label>
+          <input id="convertTrimPct" type="range" min="0" max="15" step="1" value="${state.convertTrimPct || 0}" />
+        </div>
+      </div>
+    `
+          : ""
     }
     <button class="btn-primary" id="runConvertBtn" type="button" ${state.files.length ? "" : "disabled"}>Convert &amp; Download</button>
     <button class="btn-secondary" id="abortConvertBtn" style="margin-top:8px;" type="button">Stop Running Job</button>
@@ -4328,13 +4724,58 @@ async function renderConvert() {
       renderConvert();
     });
   });
+  document.getElementById("toggleScanBoostBtn")?.addEventListener("click", () => {
+    state.convertScanBoost = !state.convertScanBoost;
+    renderConvert();
+  });
+  document.getElementById("toggleConvertA4Btn")?.addEventListener("click", () => {
+    state.convertFitA4 = !state.convertFitA4;
+    renderConvert();
+  });
+  document.getElementById("convertTrimPct")?.addEventListener("input", (e) => {
+    state.convertTrimPct = Number(e.target.value) || 0;
+  });
   document.getElementById("abortConvertBtn")?.addEventListener("click", () => {
     state.cancelRequested = true;
     setStatus("Cancellation requested.");
   });
 
   if (!state.files.length) {
-    workspaceStage.innerHTML = `<p style="margin:0;color:var(--muted);">Convert <strong>PDF &rarr; JPG/PNG pages</strong>, <strong>multiple Photos &rarr; PDF</strong>, or <strong>TXT / MD / CSV &rarr; clean A4 PDF</strong> locally.</p>`;
+    workspaceStage.innerHTML = `
+      <p style="margin:0 0 12px;color:var(--muted);">Convert <strong>PDF &rarr; JPG/PNG pages</strong>, <strong>multiple Photos &rarr; PDF</strong>, or <strong>TXT / MD / CSV &rarr; clean A4 PDF</strong> locally — or write a quick memo below:</p>
+      <div class="grouped-panel">
+        <span class="section-cap">QUICK MEMO &rarr; CLEAN A4 PDF</span>
+        <label class="sr-only" for="quickNoteTitle">Memo title</label>
+        <input id="quickNoteTitle" type="text" placeholder="Note title (optional)" style="width:100%;padding:8px 10px;border-radius:10px;border:1px solid var(--border);background:var(--surface-solid);color:var(--text);font-size:13px;margin-bottom:8px;" />
+        <label class="sr-only" for="quickNoteBody">Memo content</label>
+        <textarea id="quickNoteBody" rows="6" placeholder="Type or paste notes here to export as a clean A4 PDF offline..." style="width:100%;padding:10px;border-radius:10px;border:1px solid var(--border);background:var(--surface-solid);color:var(--text);font-size:13px;resize:vertical;"></textarea>
+        <button class="btn-primary" id="exportQuickNoteBtn" type="button" style="margin-top:8px;width:auto;">Export Note as A4 PDF</button>
+      </div>`;
+    document.getElementById("exportQuickNoteBtn")?.addEventListener("click", async () => {
+      const title = (document.getElementById("quickNoteTitle")?.value || "").trim();
+      const body = (document.getElementById("quickNoteBody")?.value || "").trim();
+      if (!body && !title) { setStatus("Type some text first to export a PDF note."); return; }
+      await ensurePdfLib();
+      const outDoc = await PDFDocument.create();
+      const fBold = await outDoc.embedFont(StandardFonts.HelveticaBold);
+      const fReg = await outDoc.embedFont(StandardFonts.Helvetica);
+      let pg = outDoc.addPage([595, 842]);
+      let y = 795;
+      if (title) {
+        pg.drawText(safeAscii(title), { x: 44, y, size: 16, font: fBold, color: rgb(0.06, 0.09, 0.16) });
+        y -= 28;
+      }
+      for (const rawLine of body.split(/\r?\n/)) {
+        const lines = rawLine.trim() ? wrapChars(rawLine, 84) : [""];
+        for (const ln of lines) {
+          if (y < 48) { pg = outDoc.addPage([595, 842]); y = 795; }
+          pg.drawText(safeAscii(ln), { x: 44, y, size: 10.5, font: fReg, color: rgb(0.14, 0.17, 0.23) });
+          y -= 15;
+        }
+      }
+      const saved = await outDoc.save();
+      triggerDownload(saved, (title || "pannavic_note").replace(/[^a-z0-9_-]+/gi, "_") + ".pdf");
+    });
     return;
   }
 
@@ -4397,24 +4838,47 @@ async function renderConvert() {
             img.onload = r;
             img.src = url;
           });
+          const trim = (state.convertTrimPct || 0) / 100;
+          const sx = Math.round(img.naturalWidth * trim);
+          const sy = Math.round(img.naturalHeight * trim);
+          const sw = Math.max(10, img.naturalWidth - sx * 2);
+          const sh = Math.max(10, img.naturalHeight - sy * 2);
           const c = document.createElement("canvas");
-          c.width = img.naturalWidth;
-          c.height = img.naturalHeight;
-          c.getContext("2d").drawImage(img, 0, 0);
+          c.width = sw;
+          c.height = sh;
+          const cctx = c.getContext("2d");
+          cctx.drawImage(img, sx, sy, sw, sh, 0, 0, sw, sh);
+          if (state.convertScanBoost) {
+            const imgData = cctx.getImageData(0, 0, sw, sh);
+            const d = imgData.data;
+            for (let i = 0; i < d.length; i += 4) {
+              const g = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+              const boosted = Math.max(0, Math.min(255, (g - 128) * 1.65 + 148));
+              d[i] = d[i + 1] = d[i + 2] = boosted;
+            }
+            cctx.putImageData(imgData, 0, 0);
+          }
           URL.revokeObjectURL(url);
           const jpg = await canvasToBlobBytes(c, "image/jpeg", 0.9);
           freeCanvas(c);
           const emb = await outDoc.embedJpg(jpg);
-          const pg = outDoc.addPage([emb.width, emb.height]);
-          pg.drawImage(emb, {
-            x: 0,
-            y: 0,
-            width: emb.width,
-            height: emb.height,
-          });
+          if (state.convertFitA4) {
+            const pg = outDoc.addPage([595, 842]);
+            const sc = Math.min(555 / emb.width, 802 / emb.height);
+            const dw = emb.width * sc, dh = emb.height * sc;
+            pg.drawImage(emb, { x: (595 - dw) / 2, y: (842 - dh) / 2, width: dw, height: dh });
+          } else {
+            const pg = outDoc.addPage([emb.width, emb.height]);
+            pg.drawImage(emb, {
+              x: 0,
+              y: 0,
+              width: emb.width,
+              height: emb.height,
+            });
+          }
           await yieldUi();
         }
-        const saved = await outDoc.save();
+      const saved = await outDoc.save();
         triggerDownload(saved, "pannavic_images_to_pdf.pdf");
         setStatus(`Converted photos into ${fmtSize(saved.length)} PDF.`);
       } else {
@@ -4434,33 +4898,34 @@ async function renderCompress() {
       <span class="section-cap">TARGET SIZE</span>
       <p class="control-hint">Choose the upload limit your form requires.</p>
       <div class="preset-row">
-        ${[200, 500, 1024]
+        ${[20, 50, 200, 500, 1024]
           .map(
             (kb) => `
           <button class="chip-btn ${state.targetKb === kb ? "active" : ""}" aria-pressed="${state.targetKb === kb}" data-kb="${kb}" type="button">
-            ${kb >= 1024 ? "1 MB" : `&lt; ${kb} KB`}
+            ${kb >= 1024 ? "1 MB" : kb === 20 ? "&lt; 20 KB Sig" : kb === 50 ? "&lt; 50 KB Photo" : `&lt; ${kb} KB`}
           </button>`,
           )
           .join("")}
       </div>
       <div class="field-group custom-target-field">
         <label for="customKbInput">Or enter a custom limit (KB)</label>
-        <input id="customKbInput" type="number" min="40" max="15000" value="${state.targetKb}" />
+        <input id="customKbInput" type="number" min="10" max="15000" value="${state.targetKb}" />
       </div>
     </div>
     <div class="stat-card compression-file-summary tool-file-summary">
-      <span class="section-cap">YOUR FILE</span>
-      <div class="stat-row"><span>Name</span><strong>${f ? escapeHtml(f.name) : "No file selected"}</strong></div>
-      <div class="stat-row"><span>Current size</span><strong>${f ? fmtSize(f.bytes.length) : "—"}</strong></div>
+      <span class="section-cap">YOUR FILE${state.files.length > 1 ? `S (${state.files.length})` : ""}</span>
+      <div class="stat-row"><span>Name</span><strong>${f ? escapeHtml(state.files.length > 1 ? `${f.name} + ${state.files.length - 1} more` : f.name) : "No file selected"}</strong></div>
+      <div class="stat-row"><span>Current size</span><strong>${f ? fmtSize(state.files.reduce((s, x) => s + x.bytes.length, 0)) : "—"}</strong></div>
       <div class="stat-row"><span>Target</span><strong id="compressTargetValue">Under ${state.targetKb >= 1024 ? `${(state.targetKb / 1024).toFixed(state.targetKb % 1024 ? 1 : 0)} MB` : `${state.targetKb} KB`}</strong></div>
     </div>
-    <button class="btn-primary" id="runCompressBtn" type="button" disabled>Compress file</button>
+    <button class="btn-primary" id="runCompressBtn" type="button" disabled>Compress ${state.files.length > 1 ? `${state.files.length} files` : "file"}</button>
     <p class="tool-privacy-note">Processed on this device. Your file is never uploaded.</p>
   `;
 
   inspectorBody.querySelectorAll("[data-kb]").forEach((b) => {
     b.addEventListener("click", () => {
       state.targetKb = Number(b.dataset.kb);
+      try { localStorage.setItem("pannavic_pref_kb", String(state.targetKb)); } catch {}
       renderCompress();
     });
   });
@@ -4570,13 +5035,11 @@ async function renderCompress() {
           await yieldUi();
         }
         URL.revokeObjectURL(url);
-        triggerDownload(
-          best,
-          f.name.replace(/\.[^.]+$/, "") + "_compressed.jpg",
-          "image/jpeg",
-        );
+        const origUrl = trackBlobUrl(URL.createObjectURL(new Blob([f.bytes], { type: f.type })));
+        const compUrl = trackBlobUrl(URL.createObjectURL(new Blob([best], { type: "image/jpeg" })));
         const outputName = f.name.replace(/\.[^.]+$/, "") + "_compressed.jpg";
         const metTarget = best.length <= targetBytes;
+        triggerDownload(best, outputName, "image/jpeg", state.files.length > 1);
         showToolResult({
           title: metTarget
             ? "Compression complete"
@@ -4592,6 +5055,16 @@ async function renderCompress() {
           backLabel: "Back to preview",
           onBack: renderCompress,
         });
+        const resCard = workspaceStage.querySelector(".result-card");
+        if (resCard) {
+          const cmpEl = document.createElement("div");
+          cmpEl.className = "split-grid";
+          cmpEl.style.marginTop = "12px";
+          cmpEl.innerHTML = `
+            <div class="preview-box"><div class="preview-label"><span>Before</span><span>${fmtSize(f.bytes.length)}</span></div><img src="${origUrl}" alt="Original" /></div>
+            <div class="preview-box"><div class="preview-label"><span>After</span><span>${fmtSize(best.length)}</span></div><img src="${compUrl}" alt="Compressed" /></div>`;
+          resCard.appendChild(cmpEl);
+        }
         setStatus(
           `Saved ${fmtSize(best.length)} (from ${fmtSize(f.bytes.length)}).`,
         );
@@ -4750,6 +5223,12 @@ async function renderPrintSaver() {
           .join("")}
       </div>
     </div>
+    <div class="grouped-panel" style="margin-top:10px;">
+      <span class="section-cap">PAPER SAVER (SLIDES PER A4)</span>
+      <div class="preset-row">
+        ${[1, 2, 4].map(n => `<button class="chip-btn ${(state.printNup || 1) === n ? "active" : ""}" data-pnup="${n}" type="button">${n === 1 ? "1 / Page" : `${n}-Up A4`}</button>`).join("")}
+      </div>
+    </div>
     <div class="stat-card" style="margin:12px 0;">
       <div class="stat-row"><span>Document</span><strong>${f ? escapeHtml(f.name) : "None"}</strong></div>
     </div>
@@ -4758,6 +5237,12 @@ async function renderPrintSaver() {
   inspectorBody.querySelectorAll("[data-pmode]").forEach((b) => {
     b.addEventListener("click", () => {
       state.printMode = b.dataset.pmode;
+      renderPrintSaver();
+    });
+  });
+  inspectorBody.querySelectorAll("[data-pnup]").forEach((b) => {
+    b.addEventListener("click", () => {
+      state.printNup = Number(b.dataset.pnup) || 1;
       renderPrintSaver();
     });
   });
@@ -4815,7 +5300,14 @@ async function renderPrintSaver() {
       state.cancelRequested = false;
       await ensurePdfLib();
       const outDoc = await PDFDocument.create();
+      const nup = state.printNup || 1;
       const sc = state.lowRam ? 1.15 : 1.5;
+      const slots = nup === 4
+        ? [[20, 431, 268, 391], [307, 431, 268, 391], [20, 20, 268, 391], [307, 20, 268, 391]]
+        : nup === 2
+          ? [[24, 431, 547, 391], [24, 20, 547, 391]]
+          : null;
+      let curSheet = null;
       for (let p = 1; p <= pdfDoc.numPages; p++) {
         if (state.cancelRequested) return;
         setStatus(`Filtering page ${p} of ${pdfDoc.numPages}...`);
@@ -4830,14 +5322,23 @@ async function renderPrintSaver() {
         const jpg = await canvasToBlobBytes(c, "image/jpeg", 0.85);
         freeCanvas(c);
         const embedded = await outDoc.embedJpg(jpg);
-        const baseVp = page.getViewport({ scale: 1 });
-        const np = outDoc.addPage([baseVp.width, baseVp.height]);
-        np.drawImage(embedded, {
-          x: 0,
-          y: 0,
-          width: np.getWidth(),
-          height: np.getHeight(),
-        });
+        if (slots) {
+          const slotIdx = (p - 1) % nup;
+          if (slotIdx === 0) curSheet = outDoc.addPage([595, 842]);
+          const [sx, sy, sw, sh] = slots[slotIdx];
+          const fit = Math.min(sw / embedded.width, sh / embedded.height);
+          const dw = embedded.width * fit, dh = embedded.height * fit;
+          curSheet.drawImage(embedded, { x: sx + (sw - dw) / 2, y: sy + (sh - dh) / 2, width: dw, height: dh });
+        } else {
+          const baseVp = page.getViewport({ scale: 1 });
+          const np = outDoc.addPage([baseVp.width, baseVp.height]);
+          np.drawImage(embedded, {
+            x: 0,
+            y: 0,
+            width: np.getWidth(),
+            height: np.getHeight(),
+          });
+        }
         await yieldUi();
       }
       const saved = await outDoc.save();
@@ -5307,13 +5808,55 @@ async function renderRedact() {
 }
 
 // ---------------- 5. Mixed Merge, Split & Rotate ----------------
+function parsePageRangeList(expr, total) {
+  const out = new Set();
+  const clean = String(expr || "").trim().toLowerCase();
+  if (clean === "odd") {
+    for (let i = 1; i <= total; i += 2) out.add(i - 1);
+    return out;
+  }
+  if (clean === "even") {
+    for (let i = 2; i <= total; i += 2) out.add(i - 1);
+    return out;
+  }
+  for (const part of clean.split(",")) {
+    const m = part.trim().match(/^(\d+)(?:\s*-\s*(\d+))?$/);
+    if (!m) continue;
+    const a = Math.max(1, Math.min(total, Number(m[1])));
+    const b = m[2] ? Math.max(1, Math.min(total, Number(m[2]))) : a;
+    for (let i = Math.min(a, b); i <= Math.max(a, b); i++) out.add(i - 1);
+  }
+  return out;
+}
+
 function renderOrganize() {
   inspectorBody.innerHTML = `
     <div class="stat-card tool-file-summary">
       <span class="section-cap">MERGE QUEUE</span>
       <div class="stat-row"><span>Pages selected</span><strong>${state.orgPages.length}</strong></div>
-      <p class="control-hint">Arrange, rotate, or remove pages before exporting.</p>
+      <p class="control-hint">Arrange, rotate, filter ranges, or stamp pages before exporting.</p>
     </div>
+    ${state.orgPages.length ? `
+      <div class="grouped-panel" style="margin:10px 0;">
+        <span class="section-cap">QUICK RANGE &amp; PAGES</span>
+        <label class="sr-only" for="orgRangeInput">Page range</label>
+        <input id="orgRangeInput" type="text" placeholder="e.g. 1-3, 5, odd, even" style="width:100%;padding:8px 10px;border-radius:10px;border:1px solid var(--border);background:var(--surface-solid);color:var(--text);font-size:12.5px;" />
+        <div class="preset-row" style="margin-top:6px;">
+          <button class="chip-btn" id="orgKeepRangeBtn" type="button">Keep Only</button>
+          <button class="chip-btn" id="orgDropRangeBtn" type="button">Remove</button>
+          <button class="chip-btn" id="orgAddBlankBtn" type="button">+ Blank A4</button>
+        </div>
+      </div>
+      <div class="grouped-panel" style="margin:10px 0;">
+        <span class="section-cap">EXPORT OPTIONS</span>
+        <div class="preset-row">
+          <button class="chip-btn ${state.orgFitA4 ? "active" : ""}" id="orgFitA4Btn" type="button">Fit All A4</button>
+          <button class="chip-btn ${state.orgPageNums ? "active" : ""}" id="orgPageNumsBtn" type="button">Page 1 of N</button>
+        </div>
+        <label class="sr-only" for="orgWatermarkInput">Watermark text</label>
+        <input id="orgWatermarkInput" type="text" placeholder="Optional watermark (e.g. CONFIDENTIAL)" value="${escapeHtml(state.orgWatermark || "")}" style="width:100%;margin-top:8px;padding:8px 10px;border-radius:10px;border:1px solid var(--border);background:var(--surface-solid);color:var(--text);font-size:12.5px;" />
+      </div>
+    ` : ""}
     <button class="btn-primary" id="exportMergedBtn" type="button" ${state.orgPages.length ? "" : "disabled"}>Export ${state.orgPages.length || ""} page${state.orgPages.length === 1 ? "" : "s"} as PDF</button>
     ${state.orgPages.length > 1 ? `<button class="btn-secondary" id="reversePagesBtn" type="button">Reverse page order</button>` : ""}
     <p class="tool-privacy-note">Pages are assembled on this device. Nothing is uploaded.</p>
@@ -5493,6 +6036,42 @@ function renderOrganize() {
     state.orgPages.reverse();
     renderOrganize();
   });
+  document.getElementById("orgKeepRangeBtn")?.addEventListener("click", () => {
+    const set = parsePageRangeList(document.getElementById("orgRangeInput")?.value, state.orgPages.length);
+    if (!set.size) { setStatus("Enter a valid range like 1-3, 5, odd, or even."); return; }
+    state.orgPages = state.orgPages.filter((_, idx) => set.has(idx));
+    renderOrganize();
+    setStatus(`Kept ${state.orgPages.length} page(s).`);
+  });
+  document.getElementById("orgDropRangeBtn")?.addEventListener("click", () => {
+    const set = parsePageRangeList(document.getElementById("orgRangeInput")?.value, state.orgPages.length);
+    if (!set.size) { setStatus("Enter a valid range like 1-3, 5, odd, or even."); return; }
+    state.orgPages = state.orgPages.filter((_, idx) => !set.has(idx));
+    renderOrganize();
+    setStatus(`Remaining ${state.orgPages.length} page(s).`);
+  });
+  document.getElementById("orgAddBlankBtn")?.addEventListener("click", () => {
+    const c = document.createElement("canvas");
+    c.width = 140; c.height = 198;
+    const cx = c.getContext("2d");
+    cx.fillStyle = "#ffffff"; cx.fillRect(0, 0, 140, 198);
+    cx.strokeStyle = "#cbd5e1"; cx.strokeRect(1, 1, 138, 196);
+    const thumbUrl = c.toDataURL("image/png");
+    state.orgPages.push({ kind: "blank", fileIdx: -1, pageIdx: 0, rotate: 0, thumbUrl, label: "Blank A4 Page" });
+    renderOrganize();
+    setStatus("Added blank A4 page.");
+  });
+  document.getElementById("orgFitA4Btn")?.addEventListener("click", () => {
+    state.orgFitA4 = !state.orgFitA4;
+    renderOrganize();
+  });
+  document.getElementById("orgPageNumsBtn")?.addEventListener("click", () => {
+    state.orgPageNums = !state.orgPageNums;
+    renderOrganize();
+  });
+  document.getElementById("orgWatermarkInput")?.addEventListener("input", (e) => {
+    state.orgWatermark = e.target.value;
+  });
 
   document
     .getElementById("exportMergedBtn")
@@ -5503,6 +6082,11 @@ function renderOrganize() {
       const loadedPdfDocs = {};
 
       for (const pg of state.orgPages) {
+        if (pg.kind === "blank") {
+          outDoc.addPage([595, 842]);
+          await yieldUi();
+          continue;
+        }
         const srcFile = state.files[pg.fileIdx];
         if (pg.kind === "pdf") {
           if (!loadedPdfDocs[pg.fileIdx]) {
@@ -5573,6 +6157,53 @@ function renderOrganize() {
         }
         await yieldUi();
       }
+      if (state.orgFitA4) {
+        const pages = outDoc.getPages();
+        for (let pi = 0; pi < pages.length; pi++) {
+          const p = pages[pi];
+          const { width, height } = p.getSize();
+          if (Math.abs(width - 595) > 6 || Math.abs(height - 842) > 6) {
+            const embPg = await outDoc.embedPage(p);
+            const sc = Math.min(555 / width, 802 / height);
+            const dw = width * sc, dh = height * sc;
+            p.setSize(595, 842);
+            p.drawRectangle({ x: 0, y: 0, width: 595, height: 842, color: rgb(1, 1, 1) });
+            p.drawPage(embPg, { x: (595 - dw) / 2, y: (842 - dh) / 2, width: dw, height: dh });
+          }
+        }
+      }
+      if (state.orgPageNums || (state.orgWatermark || "").trim()) {
+        const wmText = safeAscii((state.orgWatermark || "").trim());
+        const stampFont = await outDoc.embedFont(StandardFonts.HelveticaBold);
+        const pages = outDoc.getPages();
+        const total = pages.length;
+        for (let pi = 0; pi < total; pi++) {
+          const p = pages[pi];
+          const { width, height } = p.getSize();
+          if (wmText) {
+            p.drawText(wmText, {
+              x: Math.max(40, width * 0.22),
+              y: height * 0.45,
+              size: Math.min(48, Math.max(22, width * 0.065)),
+              font: stampFont,
+              color: rgb(0.45, 0.5, 0.6),
+              opacity: 0.2,
+              rotate: degrees(32),
+            });
+          }
+          if (state.orgPageNums) {
+            const label = `Page ${pi + 1} of ${total}`;
+            const tw = stampFont.widthOfTextAtSize(label, 9.5);
+            p.drawText(label, {
+              x: (width - tw) / 2,
+              y: 16,
+              size: 9.5,
+              font: stampFont,
+              color: rgb(0.35, 0.4, 0.5),
+            });
+          }
+        }
+      }
       const saved = await outDoc.save();
       triggerDownload(saved, "pannavic_merged.pdf");
       showToolResult({
@@ -5598,6 +6229,20 @@ async function loadCompareFile(slot, f) {
     assertSafeDocumentBytes(b, f.name);
   } catch (err) {
     setStatus(err.message);
+    return;
+  }
+  const isPdf = f.type === "application/pdf" || f.name.toLowerCase().endsWith(".pdf");
+  if (!isPdf) {
+    const text = new TextDecoder().decode(b);
+    if (slot === "A") {
+      if (state.compareA?.doc) { try { state.compareA.doc.destroy(); } catch {} }
+      state.compareA = { name: f.name, text };
+    } else {
+      if (state.compareB?.doc) { try { state.compareB.doc.destroy(); } catch {} }
+      state.compareB = { name: f.name, text };
+    }
+    setStatus(`Loaded ${f.name} into Slot ${slot}.`);
+    renderCompare();
     return;
   }
   try {
@@ -5664,14 +6309,14 @@ async function renderCompare() {
   workspaceStage.innerHTML = `
     <div class="id-slots" style="margin-bottom:14px;">
       <label class="id-slot" for="cmpInputA">
-        <input class="hidden-input" id="cmpInputA" type="file" accept=".pdf" />
+        <input class="hidden-input" id="cmpInputA" type="file" accept=".pdf,.txt,.md,.csv,.json,.log" />
         <strong>Document A (Original)</strong>
-        <span style="font-size:12px;color:var(--muted);">${state.compareA ? escapeHtml(state.compareA.name) : "Drag &amp; drop or tap to choose PDF A"}</span>
+        <span style="font-size:12px;color:var(--muted);">${state.compareA ? escapeHtml(state.compareA.name) : "Drag &amp; drop or tap to choose PDF / Text A"}</span>
       </label>
       <label class="id-slot" for="cmpInputB">
-        <input class="hidden-input" id="cmpInputB" type="file" accept=".pdf" />
+        <input class="hidden-input" id="cmpInputB" type="file" accept=".pdf,.txt,.md,.csv,.json,.log" />
         <strong>Document B (Revised)</strong>
-        <span style="font-size:12px;color:var(--muted);">${state.compareB ? escapeHtml(state.compareB.name) : "Drag &amp; drop or tap to choose PDF B"}</span>
+        <span style="font-size:12px;color:var(--muted);">${state.compareB ? escapeHtml(state.compareB.name) : "Drag &amp; drop or tap to choose PDF / Text B"}</span>
       </label>
     </div>
     <div class="split-grid" id="compareViews"></div>
@@ -5694,6 +6339,16 @@ async function renderCompare() {
 
   if (state.compareA && state.compareB) {
     const views = document.getElementById("compareViews");
+    if (state.compareA.text !== undefined || state.compareB.text !== undefined) {
+      const linesA = (state.compareA.text || "").split(/\r?\n/);
+      const linesB = (state.compareB.text || "").split(/\r?\n/);
+      const setA = new Set(linesA);
+      const setB = new Set(linesB);
+      views.innerHTML = `
+        <div class="stat-card"><strong>Original (${escapeHtml(state.compareA.name)})</strong><pre class="text-doc-view" style="max-height:55dvh;overflow:auto;">${linesA.map(l => `<div style="${!setB.has(l) ? "background:rgba(220,38,38,0.12);color:var(--red);" : ""}">${escapeHtml(l || " ")}</div>`).join("")}</pre></div>
+        <div class="stat-card"><strong>Revised (${escapeHtml(state.compareB.name)})</strong><pre class="text-doc-view" style="max-height:55dvh;overflow:auto;">${linesB.map(l => `<div style="${!setA.has(l) ? "background:rgba(22,163,74,0.14);color:var(--green);" : ""}">${escapeHtml(l || " ")}</div>`).join("")}</pre></div>`;
+      return;
+    }
     async function renderCmpCanvas(docObj) {
       const pNum = Math.min(state.comparePage, docObj.numPages);
       const pg = await docObj.getPage(pNum);
@@ -5938,6 +6593,11 @@ async function renderIntegrity() {
     `
         : ""
     }
+    <div class="grouped-panel" style="margin-top:12px;">
+      <span class="section-cap">ZERO-UPLOAD PROOF &amp; SHRED</span>
+      <div class="stat-row"><span>External Uploads</span><strong style="color:var(--green);">0 B Sent</strong></div>
+      <button class="btn-secondary" id="shredSessionBtn" style="margin-top:8px;width:100%;" type="button" ${f ? "" : "disabled"}>Shred Session RAM</button>
+    </div>
   `;
 
   if (!f) {
@@ -5947,19 +6607,46 @@ async function renderIntegrity() {
 
   const sha = await computeSha256Hex(f.bytes);
   let metaHtml = "";
+  let xrayHtml = "";
+  let portalHtml = "";
   if (isPdf && !isAlreadyLockedPdf) {
+    const rawStr = new TextDecoder("latin1").decode(f.bytes);
+    const hasJs = /\/JS\b|\/JavaScript\b/i.test(rawStr);
+    const hasOpenAct = /\/OpenAction\b|\/AA\b/i.test(rawStr);
+    const hasAttach = /\/EmbeddedFiles\b/i.test(rawStr);
+    const uriMatches = (rawStr.match(/\/URI\s*\(([^)]+)\)/gi) || []).length;
+    xrayHtml = `
+      <div class="stat-card" style="margin-top:12px;">
+        <div style="font-weight:700;margin-bottom:6px;">PDF X-Ray Safety Scan</div>
+        <div class="stat-row"><span>Embedded JavaScript</span><strong style="color:${hasJs ? "var(--red)" : "var(--green)"};">${hasJs ? "Detected" : "None"}</strong></div>
+        <div class="stat-row"><span>Auto-Open Actions</span><strong style="color:${hasOpenAct ? "var(--red)" : "var(--green)"};">${hasOpenAct ? "Detected" : "None"}</strong></div>
+        <div class="stat-row"><span>Hidden Attachments</span><strong>${hasAttach ? "Present" : "None"}</strong></div>
+        <div class="stat-row"><span>External Links (/URI)</span><strong>${uriMatches}</strong></div>
+      </div>`;
     try {
       await ensurePdfLib();
       const doc = await PDFDocument.load(f.bytes, {
         ignoreEncryption: true,
         updateMetadata: false,
       });
+      const firstSz = doc.getPageCount() > 0 ? doc.getPage(0).getSize() : { width: 0, height: 0 };
+      const isA4 = Math.abs(firstSz.width - 595) < 12 && Math.abs(firstSz.height - 842) < 12;
+      const under200 = f.bytes.length <= 200 * 1024;
+      portalHtml = `
+        <div class="stat-card" style="margin-top:12px;">
+          <div style="font-weight:700;margin-bottom:6px;">Portal Pre-Flight Check</div>
+          <div class="stat-row"><span>Under 200 KB</span><strong style="color:${under200 ? "var(--green)" : "var(--muted)"};">${under200 ? "PASS" : fmtSize(f.bytes.length)}</strong></div>
+          <div class="stat-row"><span>Unencrypted</span><strong style="color:var(--green);">PASS</strong></div>
+          <div class="stat-row"><span>A4 Page Size</span><strong>${isA4 ? "PASS (A4)" : `${Math.round(firstSz.width)}x${Math.round(firstSz.height)} pt`}</strong></div>
+          <div class="stat-row"><span>Page Count</span><strong>${doc.getPageCount()}</strong></div>
+        </div>`;
       metaHtml = `
         <div class="stat-card" style="margin-top:12px;">
-          <div class="stat-row"><span>PDF Title</span><strong>${escapeHtml(doc.getTitle() || "(empty)")}</strong></div>
-          <div class="stat-row"><span>Author</span><strong>${escapeHtml(doc.getAuthor() || "(empty)")}</strong></div>
-          <div class="stat-row"><span>Creator Tool</span><strong>${escapeHtml(doc.getCreator() || "(empty)")}</strong></div>
-          <div class="stat-row"><span>Producer</span><strong>${escapeHtml(doc.getProducer() || "(empty)")}</strong></div>
+          <div style="font-weight:700;margin-bottom:6px;">PDF Metadata Editor</div>
+          <div class="stat-row"><span>Creator / Producer</span><strong>${escapeHtml(doc.getCreator() || doc.getProducer() || "(empty)")}</strong></div>
+          <div class="field-group" style="margin-top:8px;"><label for="metaTitleIn">Title</label><input id="metaTitleIn" type="text" value="${escapeHtml(doc.getTitle() || "")}" /></div>
+          <div class="field-group" style="margin-top:6px;"><label for="metaAuthorIn">Author</label><input id="metaAuthorIn" type="text" value="${escapeHtml(doc.getAuthor() || "")}" /></div>
+          <button class="btn-secondary" id="saveMetaEditBtn" type="button" style="margin-top:8px;width:100%;">Save Updated Metadata</button>
         </div>
       `;
     } catch {}
@@ -5975,8 +6662,27 @@ async function renderIntegrity() {
         ? `<div class="stat-card" style="margin-top:12px;">Convert this document to PDF first to create a standard AES-256 encrypted PDF.</div>`
         : ""
     }
+    ${xrayHtml}
+    ${portalHtml}
     ${metaHtml}
   `;
+
+  document.getElementById("shredSessionBtn")?.addEventListener("click", () => {
+    const freed = f ? fmtSize(f.bytes.length) : "0 KB";
+    wipeSessionMemory();
+    if (primaryInput) primaryInput.value = "";
+    renderCurrentTool();
+    setStatus(`Shredded ${freed} from browser memory.`);
+  });
+
+  document.getElementById("saveMetaEditBtn")?.addEventListener("click", async () => {
+    await ensurePdfLib();
+    const doc = await PDFDocument.load(f.bytes, { ignoreEncryption: true });
+    doc.setTitle(document.getElementById("metaTitleIn")?.value || "");
+    doc.setAuthor(document.getElementById("metaAuthorIn")?.value || "");
+    const out = await doc.save();
+    triggerDownload(out, f.name.replace(/\.pdf$/i, "") + "_meta.pdf");
+  });
 
   document
     .getElementById("pvaultActionBtn")
@@ -6249,5 +6955,12 @@ async function renderIntegrity() {
     }
   });
 })();
+
+try {
+  const savedTone = localStorage.getItem("pannavic_pref_tone");
+  if (savedTone && ["normal", "sepia", "night"].includes(savedTone)) state.readerTone = savedTone;
+  const savedKb = Number(localStorage.getItem("pannavic_pref_kb"));
+  if (savedKb >= 10 && savedKb <= 15000) state.targetKb = savedKb;
+} catch {}
 
 openHub();
