@@ -360,6 +360,13 @@ function resetWorkspaceSession() {
   if (actionStatus) actionStatus.textContent = "";
 }
 
+function scrollToViewStart() {
+  const behavior = window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    ? "auto"
+    : "smooth";
+  window.scrollTo({ top: 0, behavior });
+}
+
 function openHub() {
   resetWorkspaceSession();
   if (hubView) {
@@ -370,7 +377,7 @@ function openHub() {
   }
   if (studioView) studioView.hidden = true;
   syncNavPills("hub");
-  window.scrollTo({ top: 0, behavior: "smooth" });
+  scrollToViewStart();
 }
 
 function openTool(toolKey) {
@@ -396,7 +403,7 @@ function openTool(toolKey) {
   }
   syncNavPills("studio");
   renderCurrentTool();
-  window.scrollTo({ top: 0, behavior: "smooth" });
+  scrollToViewStart();
 }
 
 document.getElementById("goHomeBtn")?.addEventListener("click", openHub);
@@ -421,11 +428,18 @@ window.addEventListener("keydown", (e) => {
   if (e.key === "Tab") {
     const openModal = document.querySelector(".pw-modal-backdrop:not([hidden])");
     if (openModal) {
-      const focusable = Array.from(openModal.querySelectorAll("button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex='-1'])"));
+      const focusable = Array.from(
+        openModal.querySelectorAll(
+          "button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex='-1'])",
+        ),
+      );
       if (!focusable.length) return;
       const first = focusable[0];
       const last = focusable[focusable.length - 1];
-      if (e.shiftKey && document.activeElement === first) {
+      if (!openModal.contains(document.activeElement)) {
+        e.preventDefault();
+        (e.shiftKey ? last : first).focus();
+      } else if (e.shiftKey && document.activeElement === first) {
         e.preventDefault();
         last.focus();
       } else if (!e.shiftKey && document.activeElement === last) {
@@ -436,11 +450,25 @@ window.addEventListener("keydown", (e) => {
   }
 });
 
+document.addEventListener("focusin", (e) => {
+  const openModal = document.querySelector(".pw-modal-backdrop:not([hidden])");
+  if (!openModal || openModal.contains(e.target)) return;
+  openModal
+    .querySelector(
+      "button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex='-1'])",
+    )
+    ?.focus();
+});
+
 // ---------------- Adaptive Low-Spec Anti-Hang State ----------------
 const lowRamToggle = document.getElementById("lowRamToggle");
+const isSmallTouchDevice =
+  navigator.maxTouchPoints > 0 &&
+  Math.min(window.innerWidth, window.screen?.width || window.innerWidth) <= 1060;
 const autoLowRam =
   (navigator.deviceMemory && navigator.deviceMemory <= 4) ||
-  (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4);
+  (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4) ||
+  isSmallTouchDevice;
 
 const state = {
   tool: "reader",
@@ -661,17 +689,18 @@ function freeCanvas(canvas) {
   canvas.height = 0;
 }
 
-const transientBlobUrls = [];
+const transientBlobUrls = new Set();
 function trackBlobUrl(url) {
-  if (url) transientBlobUrls.push(url);
+  if (url) transientBlobUrls.add(url);
   return url;
 }
 function revokeTransientUrls() {
-  while (transientBlobUrls.length) {
+  for (const url of transientBlobUrls) {
     try {
-      URL.revokeObjectURL(transientBlobUrls.pop());
+      URL.revokeObjectURL(url);
     } catch {}
   }
+  transientBlobUrls.clear();
 }
 
 async function destroySharedPdf() {
@@ -704,6 +733,7 @@ function askPdfPasswordModal(fileName, wrongAttempt = false) {
       ? "Incorrect password. Please try again."
       : "";
   }
+  const previousFocus = document.activeElement;
   modal.hidden = false;
   setTimeout(() => inputEl.focus(), 20);
 
@@ -715,6 +745,9 @@ function askPdfPasswordModal(fileName, wrongAttempt = false) {
       cancelBtn?.removeEventListener("click", onCancel);
       toggleBtn?.removeEventListener("click", onToggle);
       inputEl.removeEventListener("keydown", onKey);
+      if (previousFocus instanceof HTMLElement && previousFocus.isConnected) {
+        previousFocus.focus();
+      }
       resolve(res);
     };
     const onSubmit = () => {
@@ -842,14 +875,17 @@ function wipeSessionMemory() {
 window.addEventListener("pagehide", wipeSessionMemory);
 
 function performDirectDownload(blob, filename) {
-  const url = URL.createObjectURL(blob);
+  const url = trackBlobUrl(URL.createObjectURL(blob));
   const a = document.createElement("a");
   a.href = url;
   a.download = filename;
   document.body.appendChild(a);
   a.click();
   a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 4000);
+  setTimeout(() => {
+    URL.revokeObjectURL(url);
+    transientBlobUrls.delete(url);
+  }, 4000);
 }
 
 function askSaveFilenameModal(defaultName, sizeBytes) {
@@ -869,14 +905,11 @@ function askSaveFilenameModal(defaultName, sizeBytes) {
     if (subEl)
       subEl.textContent = `Ready to save (${fmtSize(sizeBytes)}) — rename or press Download.`;
     input.value = defaultName;
+    const previousFocus = document.activeElement;
     modal.hidden = false;
-    setTimeout(() => {
-      input.focus();
-      const stemEnd = ext
-        ? defaultName.length - ext.length
-        : defaultName.length;
-      input.setSelectionRange(0, Math.max(0, stemEnd));
-    }, 30);
+    input.focus();
+    const stemEnd = ext ? defaultName.length - ext.length : defaultName.length;
+    input.setSelectionRange(0, Math.max(0, stemEnd));
 
     const cleanup = (val) => {
       modal.hidden = true;
@@ -884,6 +917,9 @@ function askSaveFilenameModal(defaultName, sizeBytes) {
       cancelBtn.removeEventListener("click", onCancel);
       input.removeEventListener("keydown", onKey);
       modal.removeEventListener("click", onBackdrop);
+      if (previousFocus instanceof HTMLElement && previousFocus.isConnected) {
+        previousFocus.focus();
+      }
       resolve(val);
     };
     const onConfirm = () => {
@@ -955,15 +991,74 @@ async function fileToImage(file) {
   };
 }
 
-function canvasToBlobBytes(canvas, mime = "image/jpeg", quality = 0.88) {
-  return new Promise((resolve) => {
-    canvas.toBlob(
-      async (blob) => {
-        resolve(new Uint8Array(await blob.arrayBuffer()));
-      },
-      mime,
-      quality,
-    );
+let imageEncodingWorker = null;
+let nextImageEncodingId = 0;
+const pendingImageEncodings = new Map();
+
+function getImageEncodingWorker() {
+  if (
+    typeof Worker === "undefined" ||
+    typeof createImageBitmap !== "function" ||
+    typeof OffscreenCanvas === "undefined" ||
+    typeof OffscreenCanvas.prototype.convertToBlob !== "function"
+  ) {
+    return null;
+  }
+  if (imageEncodingWorker) return imageEncodingWorker;
+
+  const worker = new Worker(new URL("./image-worker.js", import.meta.url), {
+    type: "module",
+  });
+  worker.addEventListener("message", ({ data }) => {
+    const job = pendingImageEncodings.get(data.id);
+    if (!job) return;
+    pendingImageEncodings.delete(data.id);
+    if (data.error) job.reject(new Error(data.error));
+    else job.resolve(new Uint8Array(data.bytes));
+  });
+  const failWorker = (event) => {
+    const detail = event.message ? `: ${event.message}` : "";
+    const error = new Error(`Image encoding worker failed${detail}`);
+    for (const job of pendingImageEncodings.values()) job.reject(error);
+    pendingImageEncodings.clear();
+    worker.terminate();
+    if (imageEncodingWorker === worker) imageEncodingWorker = null;
+  };
+  worker.addEventListener("error", failWorker);
+  worker.addEventListener("messageerror", failWorker);
+  imageEncodingWorker = worker;
+  return worker;
+}
+
+async function canvasToBlobBytes(canvas, mime = "image/jpeg", quality = 0.88) {
+  const worker = getImageEncodingWorker();
+  if (!worker) {
+    return new Promise((resolve, reject) => {
+      canvas.toBlob(
+        async (blob) => {
+          if (!blob) {
+            reject(new Error("The browser could not encode this canvas."));
+            return;
+          }
+          resolve(new Uint8Array(await blob.arrayBuffer()));
+        },
+        mime,
+        quality,
+      );
+    });
+  }
+
+  const bitmap = await createImageBitmap(canvas);
+  const id = ++nextImageEncodingId;
+  return new Promise((resolve, reject) => {
+    pendingImageEncodings.set(id, { resolve, reject });
+    try {
+      worker.postMessage({ id, bitmap, mime, quality }, [bitmap]);
+    } catch (error) {
+      pendingImageEncodings.delete(id);
+      bitmap.close();
+      reject(error);
+    }
   });
 }
 
@@ -972,6 +1067,28 @@ async function computeSha256Hex(bytes) {
   return Array.from(new Uint8Array(digest))
     .map((b) => b.toString(16).padStart(2, "0"))
     .join("");
+}
+
+async function assertNoExtractablePdfText(bytes) {
+  const pdfjs = await ensurePdfJs();
+  const document = await pdfjs.getDocument({
+    data: bytes.slice(),
+    enableXfa: false,
+  }).promise;
+  try {
+    for (let pageNumber = 1; pageNumber <= document.numPages; pageNumber++) {
+      const page = await document.getPage(pageNumber);
+      const text = await page.getTextContent();
+      if (text.items.some((item) => item.str.trim())) {
+        throw new Error(
+          `Redaction verification found extractable text on page ${pageNumber}; no file was downloaded.`,
+        );
+      }
+      page.cleanup();
+    }
+  } finally {
+    await document.destroy();
+  }
 }
 
 function applyCanvasPrintFilter(ctx, width, height, mode) {
@@ -2657,6 +2774,18 @@ document.getElementById("clearSessionBtn")?.addEventListener("click", () => {
 async function handleIncomingFiles(fileList) {
   const arr = Array.from(fileList || []);
   if (!arr.length) return;
+  const totalBytes = arr.reduce((total, file) => total + file.size, 0);
+  const memoryWarningThreshold = state.lowRam ? 64 * 1024 * 1024 : 256 * 1024 * 1024;
+  if (
+    totalBytes > memoryWarningThreshold &&
+    !window.confirm(
+      `${fmtSize(totalBytes)} of input files may exceed this browser tab's safe memory budget. Processing can be slow or the tab may close. Continue anyway?`,
+    )
+  ) {
+    setStatus("Opening files cancelled before reading them into memory.");
+    if (primaryInput) primaryInput.value = "";
+    return;
+  }
   state.cancelRequested = false;
   setStatus(`Reading ${arr.length} file(s) locally...`);
 
@@ -2782,6 +2911,50 @@ async function handleIncomingFiles(fileList) {
   }
   setStatus(`Loaded ${f.name} (${fmtSize(bytes.length)}) locally.`);
   renderCurrentTool();
+}
+
+async function createReaderImagePreviewUrl(fileRecord) {
+  const blob = new Blob([fileRecord.bytes], {
+    type: fileRecord.type || "image/jpeg",
+  });
+  if (
+    !state.lowRam ||
+    typeof createImageBitmap !== "function" ||
+    !["image/jpeg", "image/png", "image/webp"].includes(fileRecord.type)
+  ) {
+    return trackBlobUrl(URL.createObjectURL(blob));
+  }
+
+  const bitmap = await createImageBitmap(blob, {
+    resizeWidth: 1600,
+    resizeQuality: "medium",
+  });
+  const canvas = document.createElement("canvas");
+  try {
+    canvas.width = bitmap.width;
+    canvas.height = bitmap.height;
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("Could not create an image preview canvas.");
+    if (fileRecord.type !== "image/png") {
+      context.fillStyle = "#fff";
+      context.fillRect(0, 0, canvas.width, canvas.height);
+    }
+    context.drawImage(bitmap, 0, 0);
+    const previewBlob = await new Promise((resolve, reject) => {
+      canvas.toBlob(
+        (result) =>
+          result
+            ? resolve(result)
+            : reject(new Error("Could not encode the image preview.")),
+        fileRecord.type === "image/png" ? "image/png" : "image/jpeg",
+        0.84,
+      );
+    });
+    return trackBlobUrl(URL.createObjectURL(previewBlob));
+  } finally {
+    freeCanvas(canvas);
+    bitmap.close();
+  }
 }
 
 async function generateSamplePdfBytes() {
@@ -3328,9 +3501,14 @@ async function renderReader() {
         : 1;
     const renderScale = state.readerZoom * fitScale;
     const vp = pg.getViewport({ scale: renderScale });
+    const maxCanvasPixels = state.lowRam ? 4_000_000 : 16_000_000;
+    const maxCanvasSide = state.lowRam ? 4096 : 8192;
     const dpr = Math.min(
       window.devicePixelRatio || 1,
-      state.lowRam ? 1.5 : 2.5,
+      state.lowRam ? 1 : 2.5,
+      Math.sqrt(maxCanvasPixels / (vp.width * vp.height)),
+      maxCanvasSide / vp.width,
+      maxCanvasSide / vp.height,
     );
 
     const baseCanvas = document.createElement("canvas");
@@ -3781,11 +3959,20 @@ async function renderReader() {
     });
 
   if (isImg) {
-    const url = trackBlobUrl(
-      URL.createObjectURL(
-        new Blob([f.bytes], { type: f.type || "image/jpeg" }),
-      ),
-    );
+    let url;
+    try {
+      url = await createReaderImagePreviewUrl(f);
+    } catch (err) {
+      if (renderGeneration !== readerRenderGeneration) return;
+      workspaceStage.innerHTML = `<p style="color:var(--red);">Unable to create a safe image preview for this file.</p>`;
+      setStatus(err?.message || "Unable to create an image preview.");
+      return;
+    }
+    if (renderGeneration !== readerRenderGeneration) {
+      URL.revokeObjectURL(url);
+      transientBlobUrls.delete(url);
+      return;
+    }
     workspaceStage.innerHTML = `<div class="preview-box"><img src="${url}" alt="${escapeHtml(f.name)}" /></div>`;
     return;
   }
@@ -3996,7 +4183,7 @@ async function renderCompress() {
       <div class="stat-row"><span>Current size</span><strong>${f ? fmtSize(f.bytes.length) : "—"}</strong></div>
       <div class="stat-row"><span>Target</span><strong id="compressTargetValue">Under ${state.targetKb >= 1024 ? `${(state.targetKb / 1024).toFixed(state.targetKb % 1024 ? 1 : 0)} MB` : `${state.targetKb} KB`}</strong></div>
     </div>
-    <button class="btn-primary" id="runCompressBtn" type="button" ${f ? "" : "disabled"}>Compress file</button>
+    <button class="btn-primary" id="runCompressBtn" type="button" disabled>Compress file</button>
     <p class="tool-privacy-note">Processed on this device. Your file is never uploaded.</p>
   `;
 
@@ -4076,8 +4263,8 @@ async function renderCompress() {
     host.appendChild(img);
   }
 
-  document
-    .getElementById("runCompressBtn")
+  const runCompressBtn = document.getElementById("runCompressBtn");
+  runCompressBtn
     ?.addEventListener("click", async () => {
       state.cancelRequested = false;
       const targetBytes = state.targetKb * 1024;
@@ -4089,7 +4276,7 @@ async function renderCompress() {
         await new Promise((res) => {
           img.onload = res;
           img.src = url;
-        });
+          });
         const scales = [1.0, 0.85, 0.7, 0.55, 0.4];
         let best = f.bytes;
         for (const sc of scales) {
@@ -4142,76 +4329,134 @@ async function renderCompress() {
 
       const srcDoc = await getSharedPdfDoc(f);
       await ensurePdfLib();
-      const scales = state.lowRam ? [1.0, 0.78, 0.58] : [1.3, 1.0, 0.78, 0.58];
       let bestPdf = null;
+      let smallestPdf = null;
+      let scaleLow = 0.45;
+      let scaleHigh = state.lowRam ? 1.0 : 1.3;
+      let qualityLow = 0.2;
+      let qualityHigh = 0.92;
 
-      outer: for (const sc of scales) {
-        for (const q of [0.8, 0.62, 0.45, 0.32]) {
+      for (let step = 1; step <= 5; step++) {
+        const scale = (scaleLow + scaleHigh) / 2;
+        const quality = (qualityLow + qualityHigh) / 2;
+        const jpegBuffers = [];
+        let saved = null;
+        try {
           const outDoc = await PDFDocument.create();
           for (let p = 1; p <= srcDoc.numPages; p++) {
             if (state.cancelRequested) {
               setStatus("Compression cancelled.");
+              if (bestPdf && bestPdf !== smallestPdf) bestPdf.fill(0);
+              if (smallestPdf) smallestPdf.fill(0);
+              bestPdf = null;
+              smallestPdf = null;
               return;
             }
             setStatus(
-              `Compressing (scale ${sc}, q=${Math.round(q * 100)}%) page ${p}/${srcDoc.numPages}...`,
+              `Compressing candidate ${step}/5 (scale ${scale.toFixed(2)}, quality ${Math.round(quality * 100)}%) page ${p}/${srcDoc.numPages}...`,
             );
             const page = await srcDoc.getPage(p);
-            const vp = page.getViewport({ scale: sc });
+            const baseViewport = page.getViewport({ scale: 1 });
+            const pixelLimit = state.lowRam ? 12_000_000 : 24_000_000;
+            const sideLimit = 8192;
+            const safeScale = Math.min(
+              scale,
+              Math.sqrt(
+                pixelLimit / (baseViewport.width * baseViewport.height),
+              ),
+              sideLimit / Math.max(baseViewport.width, baseViewport.height),
+            );
+            const vp = page.getViewport({ scale: safeScale });
             const c = document.createElement("canvas");
-            c.width = vp.width;
-            c.height = vp.height;
-            await page.render({
-              canvasContext: c.getContext("2d"),
-              viewport: vp,
-            }).promise;
-            const jpgBytes = await canvasToBlobBytes(c, "image/jpeg", q);
-            freeCanvas(c);
-            const embedded = await outDoc.embedJpg(jpgBytes);
-            const baseVp = page.getViewport({ scale: 1 });
-            const newP = outDoc.addPage([baseVp.width, baseVp.height]);
-            newP.drawImage(embedded, {
-              x: 0,
-              y: 0,
-              width: newP.getWidth(),
-              height: newP.getHeight(),
-            });
-            await yieldUi();
+            c.width = Math.ceil(vp.width);
+            c.height = Math.ceil(vp.height);
+            try {
+              await page.render({
+                canvasContext: c.getContext("2d"),
+                viewport: vp,
+              }).promise;
+              const jpgBytes = await canvasToBlobBytes(c, "image/jpeg", quality);
+              jpegBuffers.push(jpgBytes);
+              const embedded = await outDoc.embedJpg(jpgBytes);
+              const newP = outDoc.addPage([
+                baseViewport.width,
+                baseViewport.height,
+              ]);
+              newP.drawImage(embedded, {
+                x: 0,
+                y: 0,
+                width: newP.getWidth(),
+                height: newP.getHeight(),
+              });
+              await yieldUi();
+            } finally {
+              freeCanvas(c);
+              page.cleanup();
+            }
           }
-          const saved = await outDoc.save();
-          if (!bestPdf || saved.length < bestPdf.length) bestPdf = saved;
-          if (saved.length <= targetBytes) {
-            bestPdf = saved;
-            break outer;
-          }
+          saved = await outDoc.save();
+        } finally {
+          for (const buffer of jpegBuffers) buffer.fill(0);
         }
+
+        if (!smallestPdf || saved.length < smallestPdf.length) {
+          if (smallestPdf && smallestPdf !== bestPdf) smallestPdf.fill(0);
+          smallestPdf = saved;
+        }
+        if (saved.length <= targetBytes) {
+          if (bestPdf && bestPdf !== smallestPdf) bestPdf.fill(0);
+          bestPdf = saved;
+          scaleLow = scale;
+          qualityLow = quality;
+        } else {
+          scaleHigh = scale;
+          qualityHigh = quality;
+          if (saved !== smallestPdf && saved !== bestPdf) saved.fill(0);
+        }
+        if (state.cancelRequested) {
+          setStatus("Compression cancelled.");
+          if (bestPdf && bestPdf !== smallestPdf) bestPdf.fill(0);
+          if (smallestPdf) smallestPdf.fill(0);
+          bestPdf = null;
+          smallestPdf = null;
+          return;
+        }
+        if (step < 5) await yieldUi();
       }
-      triggerDownload(
-        bestPdf,
-        f.name.replace(/\.pdf$/i, "") + `_under${state.targetKb}kb.pdf`,
-      );
+
+      const finalPdf = bestPdf || smallestPdf;
+      if (!finalPdf) {
+        throw new Error("No compressed PDF candidate could be generated.");
+      }
+      if (smallestPdf && finalPdf !== smallestPdf) smallestPdf.fill(0);
+      if (bestPdf && finalPdf !== bestPdf) bestPdf.fill(0);
+
       const outputName =
         f.name.replace(/\.pdf$/i, "") + `_under${state.targetKb}kb.pdf`;
-      const metTarget = bestPdf.length <= targetBytes;
+      const outputSize = finalPdf.byteLength;
+      const metTarget = outputSize <= targetBytes;
+      triggerDownload(finalPdf, outputName);
+      finalPdf.fill(0);
       showToolResult({
         title: metTarget
           ? "Compression complete"
           : "Target size could not be reached",
         message: metTarget
           ? "Your file now meets the selected size limit."
-          : "This is the smallest version found at the current quality settings, but it is still above your target.",
+          : "This is the smallest version found after five deterministic quality and resolution search steps, but it is still above your target.",
         filename: outputName,
-        size: bestPdf.length,
+        size: outputSize,
         originalSize: f.bytes.length,
         targetBytes,
-        details: `Target: ${state.targetKb} KB`,
+        details: `Target: ${state.targetKb} KB • 5 search steps`,
         backLabel: "Back to preview",
         onBack: renderCompress,
       });
       setStatus(
-        `Exported ${fmtSize(bestPdf.length)} (was ${fmtSize(f.bytes.length)}).`,
+        `Exported ${fmtSize(outputSize)} (was ${fmtSize(f.bytes.length)}).`,
       );
-    });
+  });
+  if (f && runCompressBtn) runCompressBtn.disabled = false;
 }
 
 // ---------------- 2. Print-Saver Filter ----------------
@@ -4454,8 +4699,19 @@ async function renderRedact() {
       <input id="stampInput" type="text" placeholder="e.g. CONFIDENTIAL" value="${escapeHtml(state.redactStampText)}" />
     </div>
     <button class="btn-secondary" id="undoRectBtn" type="button" ${pdfDoc && pageBoxCount ? "" : "disabled"}>Undo last box</button>
+    <details class="redact-coordinate-controls" ${pdfDoc ? "" : "hidden"}>
+      <summary>Keyboard / precise box controls</summary>
+      <p>Enter the box position and size as percentages of this page.</p>
+      <div class="redact-coordinate-grid">
+        <label for="redactBoxLeft">Left (%)</label><input id="redactBoxLeft" type="number" min="0" max="99" step="1" value="10" />
+        <label for="redactBoxTop">Top (%)</label><input id="redactBoxTop" type="number" min="0" max="99" step="1" value="10" />
+        <label for="redactBoxWidth">Width (%)</label><input id="redactBoxWidth" type="number" min="1" max="100" step="1" value="30" />
+        <label for="redactBoxHeight">Height (%)</label><input id="redactBoxHeight" type="number" min="1" max="100" step="1" value="8" />
+      </div>
+      <button class="btn-secondary" id="addCoordinateRedactionBtn" type="button" ${pdfDoc ? "" : "disabled"}>Add blackout box</button>
+    </details>
     <button class="btn-primary" id="exportRedactBtn" type="button" ${pdfDoc ? "" : "disabled"}>Flatten &amp; download PDF</button>
-    <p class="tool-privacy-note">Export flattens the marked pages so covered content is removed from the output.</p>
+    <p class="tool-privacy-note">Export rasterizes each page at a minimum of 200 DPI, strips document text and metadata, and verifies that no text remains extractable.</p>
   `;
 
   document.getElementById("stampInput")?.addEventListener("input", (e) => {
@@ -4467,6 +4723,41 @@ async function renderRedact() {
     renderRedact();
     setStatus("Last redaction box removed.");
   });
+  document
+    .getElementById("addCoordinateRedactionBtn")
+    ?.addEventListener("click", () => {
+      const values = [
+        "redactBoxLeft",
+        "redactBoxTop",
+        "redactBoxWidth",
+        "redactBoxHeight",
+      ].map((id) => document.getElementById(id)?.valueAsNumber);
+      if (values.some((value) => !Number.isFinite(value))) {
+        setStatus("Enter valid numeric page coordinates for the blackout box.");
+        return;
+      }
+      const [left, top, width, height] = values;
+      if (
+        left < 0 ||
+        top < 0 ||
+        width <= 0 ||
+        height <= 0 ||
+        left + width > 100 ||
+        top + height > 100
+      ) {
+        setStatus("The blackout box must fit fully within the page.");
+        return;
+      }
+      const boxes = (state.redactRects[state.redactPage] ||= []);
+      boxes.push({
+        x: left / 100,
+        y: top / 100,
+        w: width / 100,
+        h: height / 100,
+      });
+      renderRedact();
+      setStatus(`Keyboard-positioned blackout box added to page ${state.redactPage}.`);
+    });
 
   if (!pdfDoc) {
     workspaceStage.innerHTML = `
@@ -4536,6 +4827,11 @@ async function renderRedact() {
       <span class="redact-box-count" id="redactBoxCount">${pageBoxCount} box${pageBoxCount === 1 ? "" : "es"} on this page</span>
     </div>
     <div class="redact-canvas-frame"><div class="interactive-canvas-wrap" id="redactWrap"></div></div>`;
+  c.setAttribute("role", "img");
+  c.setAttribute(
+    "aria-label",
+    `Preview of PDF page ${state.redactPage} of ${totalPages} with ${pageBoxCount} blackout boxes.`,
+  );
   document.getElementById("redactWrap").appendChild(c);
 
   document.getElementById("redPrev")?.addEventListener("click", () => {
@@ -4598,82 +4894,144 @@ async function renderRedact() {
     .getElementById("exportRedactBtn")
     ?.addEventListener("click", async () => {
       state.cancelRequested = false;
-      await ensurePdfLib();
-      await ensureWasmCore();
-      const outDoc = await PDFDocument.create();
-      const sc = state.lowRam ? 1.15 : 1.55;
-      for (let p = 1; p <= pdfDoc.numPages; p++) {
-        if (state.cancelRequested) return;
-        setStatus(`Flattening redacted page ${p} / ${pdfDoc.numPages}...`);
-        const pg = await pdfDoc.getPage(p);
-        const vpFull = pg.getViewport({ scale: sc });
-        const pc = document.createElement("canvas");
-        pc.width = vpFull.width;
-        pc.height = vpFull.height;
-        const pctx = pc.getContext("2d");
-        await pg.render({ canvasContext: pctx, viewport: vpFull }).promise;
-        const pageBoxes = state.redactRects[p] || [];
-        if (pageBoxes.length && wasmCore) {
-          const imgD = pctx.getImageData(0, 0, pc.width, pc.height);
-          for (const r of pageBoxes) {
-            wasmCore.redactRect(
-              imgD.data,
-              pc.width,
-              pc.height,
-              Math.max(0, Math.floor(r.x * pc.width)),
-              Math.max(0, Math.floor(r.y * pc.height)),
-              Math.ceil(r.w * pc.width),
-              Math.ceil(r.h * pc.height),
-            );
-          }
-          pctx.putImageData(imgD, 0, 0);
-        } else {
-          pctx.fillStyle = "#000000";
-          for (const r of pageBoxes) {
-            pctx.fillRect(
-              r.x * pc.width,
-              r.y * pc.height,
-              r.w * pc.width,
-              r.h * pc.height,
+      const exportButton = document.getElementById("exportRedactBtn");
+      const jpegBuffers = [];
+      let outputBytes = null;
+      if (exportButton) exportButton.disabled = true;
+      try {
+        await ensurePdfLib();
+        await ensureWasmCore();
+        const scale = 200 / 72;
+        const maxCanvasSide = 8192;
+        const maxCanvasPixels = state.lowRam ? 12_000_000 : 24_000_000;
+
+        for (let pageNumber = 1; pageNumber <= pdfDoc.numPages; pageNumber++) {
+          const page = await pdfDoc.getPage(pageNumber);
+          const viewport = page.getViewport({ scale });
+          const pixels = viewport.width * viewport.height;
+          page.cleanup();
+          if (
+            viewport.width > maxCanvasSide ||
+            viewport.height > maxCanvasSide ||
+            pixels > maxCanvasPixels
+          ) {
+            throw new Error(
+              `Page ${pageNumber} is too large to safely rasterize at 200 DPI in this browser. No output was created.`,
             );
           }
         }
-        if (state.redactStampText.trim()) {
-          pctx.font = `bold ${Math.round(pc.width * 0.025)}px sans-serif`;
-          pctx.fillStyle = "rgba(220, 38, 38, 0.78)";
-          pctx.fillText(state.redactStampText.trim(), 28, 36);
+
+        const outDoc = await PDFDocument.create();
+        outDoc.setTitle("");
+        outDoc.setAuthor("");
+        outDoc.setSubject("");
+        outDoc.setKeywords([]);
+        outDoc.setCreator("");
+        outDoc.setProducer("");
+
+        for (let pageNumber = 1; pageNumber <= pdfDoc.numPages; pageNumber++) {
+          if (state.cancelRequested) {
+            setStatus("Redaction export cancelled.");
+            return;
+          }
+          setStatus(`Flattening redacted page ${pageNumber} / ${pdfDoc.numPages} at 200 DPI...`);
+          const page = await pdfDoc.getPage(pageNumber);
+          const viewport = page.getViewport({ scale });
+          const canvas = document.createElement("canvas");
+          canvas.width = Math.ceil(viewport.width);
+          canvas.height = Math.ceil(viewport.height);
+          const context = canvas.getContext("2d", { willReadFrequently: true });
+          let jpgBytes = null;
+          try {
+            await page.render({ canvasContext: context, viewport }).promise;
+            const pageBoxes = state.redactRects[pageNumber] || [];
+            if (pageBoxes.length && wasmCore) {
+              const imageData = context.getImageData(0, 0, canvas.width, canvas.height);
+              for (const rect of pageBoxes) {
+                wasmCore.redactRect(
+                  imageData.data,
+                  canvas.width,
+                  canvas.height,
+                  Math.max(0, Math.floor(rect.x * canvas.width)),
+                  Math.max(0, Math.floor(rect.y * canvas.height)),
+                  Math.ceil(rect.w * canvas.width),
+                  Math.ceil(rect.h * canvas.height),
+                );
+              }
+              context.putImageData(imageData, 0, 0);
+              imageData.data.fill(0);
+            } else {
+              context.fillStyle = "#000000";
+              for (const rect of pageBoxes) {
+                context.fillRect(
+                  rect.x * canvas.width,
+                  rect.y * canvas.height,
+                  rect.w * canvas.width,
+                  rect.h * canvas.height,
+                );
+              }
+            }
+            if (state.redactStampText.trim()) {
+              context.font = `bold ${Math.round(canvas.width * 0.025)}px sans-serif`;
+              context.fillStyle = "rgba(220, 38, 38, 0.78)";
+              context.fillText(state.redactStampText.trim(), 28, 36);
+            }
+
+            jpgBytes = await canvasToBlobBytes(canvas, "image/jpeg", 0.92);
+            const embeddedImage = await outDoc.embedJpg(jpgBytes);
+            jpegBuffers.push(jpgBytes);
+            const baseViewport = page.getViewport({ scale: 1 });
+            const outputPage = outDoc.addPage([
+              baseViewport.width,
+              baseViewport.height,
+            ]);
+            outputPage.drawImage(embeddedImage, {
+              x: 0,
+              y: 0,
+              width: outputPage.getWidth(),
+              height: outputPage.getHeight(),
+            });
+          } finally {
+            freeCanvas(canvas);
+            page.cleanup();
+          }
+          await yieldUi();
         }
-        const jpg = await canvasToBlobBytes(pc, "image/jpeg", 0.88);
-        freeCanvas(pc);
-        const emb = await outDoc.embedJpg(jpg);
-        const baseVp = pg.getViewport({ scale: 1 });
-        const np = outDoc.addPage([baseVp.width, baseVp.height]);
-        np.drawImage(emb, {
-          x: 0,
-          y: 0,
-          width: np.getWidth(),
-          height: np.getHeight(),
+
+        outputBytes = await outDoc.save();
+        await assertNoExtractablePdfText(outputBytes);
+        const outputHash = await computeSha256Hex(outputBytes);
+        const outputSize = outputBytes.byteLength;
+        const outputName = f.name.replace(/\.pdf$/i, "") + "_redacted.pdf";
+        triggerDownload(outputBytes, outputName);
+        outputBytes.fill(0);
+        outputBytes = null;
+        const totalBoxes = Object.values(state.redactRects).reduce(
+          (total, boxes) => total + boxes.length,
+          0,
+        );
+        showToolResult({
+          title: "Redacted PDF is ready",
+          message:
+            "The marked pages were rasterized at 200 DPI. Text extraction verified that no text remains in the output.",
+          filename: outputName,
+          size: outputSize,
+          originalSize: f.bytes.length,
+          details: `${totalBoxes} redaction box${totalBoxes === 1 ? "" : "es"} • ${pdfDoc.numPages} pages • SHA-256 ${outputHash}`,
+          backLabel: "Back to redaction pages",
+          onBack: renderRedact,
         });
-        await yieldUi();
+        setStatus("Exported and verified pixel-flattened redacted PDF.");
+      } catch (error) {
+        console.error("Redaction export or verification failed.", error);
+        setStatus(
+          `Could not create or verify the redacted PDF: ${error?.message || "Unexpected error."}`,
+        );
+      } finally {
+        for (const buffer of jpegBuffers) buffer.fill(0);
+        if (outputBytes) outputBytes.fill(0);
+        if (exportButton?.isConnected) exportButton.disabled = false;
       }
-      const saved = await outDoc.save();
-      const outputName = f.name.replace(/\.pdf$/i, "") + "_redacted.pdf";
-      triggerDownload(saved, outputName);
-      const totalBoxes = Object.values(state.redactRects).reduce(
-        (total, boxes) => total + boxes.length,
-        0,
-      );
-      showToolResult({
-        title: "Redacted PDF is ready",
-        message: "The marked pages have been flattened and the download has started.",
-        filename: outputName,
-        size: saved.length,
-        originalSize: f.bytes.length,
-        details: `${totalBoxes} redaction box${totalBoxes === 1 ? "" : "es"} across ${pdfDoc.numPages} pages`,
-        backLabel: "Back to redaction pages",
-        onBack: renderRedact,
-      });
-      setStatus("Exported pixel-flattened redacted PDF.");
     });
 }
 
@@ -5352,7 +5710,8 @@ async function renderIntegrity() {
   document
     .getElementById("pvaultActionBtn")
     ?.addEventListener("click", async () => {
-      const pass = document.getElementById("vaultPassInput")?.value || "";
+      const passInput = document.getElementById("vaultPassInput");
+      const pass = passInput?.value || "";
 
       if (isPdf && isAlreadyLockedPdf) {
         if (!pass) {
@@ -5360,14 +5719,17 @@ async function renderIntegrity() {
           return;
         }
         let qpdf;
+        const decryptInput = f.bytes.slice();
+        let decryptedOutput = null;
         try {
           setStatus("Unlocking PDF locally...");
           qpdf = await createQpdfEngine();
-          const { output, warnings } = await qpdf.decrypt(f.bytes.slice(), {
+          const { output, warnings } = await qpdf.decrypt(decryptInput, {
             password: pass,
             onProgress: (percent) =>
               setStatus(`Unlocking PDF locally... ${percent}%`),
           });
+          decryptedOutput = output;
           if (warnings.length) {
             console.warn("QPDF reported warnings while unlocking:", warnings);
           }
@@ -5378,6 +5740,8 @@ async function renderIntegrity() {
               "unlocked.pdf",
             ),
           );
+          output.fill(0);
+          decryptedOutput = null;
           setStatus(
             warnings.length
               ? "Unlocked PDF saved. QPDF reported warnings; verify the output before sharing."
@@ -5391,6 +5755,9 @@ async function renderIntegrity() {
               : `Could not unlock PDF: ${error?.message || "Unexpected error."}`,
           );
         } finally {
+          if (decryptInput.byteLength) decryptInput.fill(0);
+          if (decryptedOutput?.byteLength) decryptedOutput.fill(0);
+          if (passInput) passInput.value = "";
           qpdf?.terminate();
         }
         return;
@@ -5410,25 +5777,57 @@ async function renderIntegrity() {
       }
 
       let qpdf;
+      let generatedSource = null;
+      let encryptInput = null;
+      let encryptedOutput = null;
       try {
         setStatus("Preparing a local AES-256 encrypted PDF...");
         const sourcePdf = isImg ? await createImagePdfBytes(f) : f.bytes;
+        if (isImg) generatedSource = sourcePdf;
+        encryptInput = sourcePdf.slice();
         qpdf = await createQpdfEngine();
-        const { output, warnings } = await qpdf.encrypt(sourcePdf.slice(), {
+        const { output, warnings } = await qpdf.encrypt(encryptInput, {
           userPassword: pass,
           ownerPassword: createPdfOwnerPassword(),
           bits: 256,
           onProgress: (percent) =>
             setStatus(`Encrypting PDF with AES-256... ${percent}%`),
         });
+        encryptedOutput = output;
         if (warnings.length) {
           console.warn("QPDF reported warnings while encrypting:", warnings);
         }
+        setStatus("Inspecting encryption and metadata locally...");
+        const inspection = await qpdf.info(output.slice(), { password: pass });
+        const encryptionDictionary = new TextDecoder("latin1").decode(output);
+        if (
+          !inspection.encrypted ||
+          !/\/V\s*5\b/.test(encryptionDictionary) ||
+          !/\/R\s*6\b/.test(encryptionDictionary) ||
+          /\/EncryptMetadata\s+false\b/i.test(encryptionDictionary)
+        ) {
+          throw new Error(
+            "The output did not pass AES-256 revision and metadata inspection. No file was downloaded.",
+          );
+        }
+        const outputHash = await computeSha256Hex(output);
+        const outputSize = output.byteLength;
         const safeBaseName = f.name.replace(/\.[^.]+$/, "") || "document";
-        triggerDownload(
-          output,
-          safeDownloadName(`${safeBaseName}_locked.pdf`, "locked.pdf"),
+        const outputName = safeDownloadName(
+          `${safeBaseName}_locked.pdf`,
+          "locked.pdf",
         );
+        triggerDownload(output, outputName);
+        output.fill(0);
+        encryptedOutput = null;
+        showToolResult({
+          title: "AES-256 PDF is ready",
+          message:
+            "QPDF inspection confirmed encrypted output with metadata encryption enabled.",
+          filename: outputName,
+          size: outputSize,
+          details: `AES-256 (V=5, R=6) • Metadata encrypted • SHA-256 ${outputHash}`,
+        });
         setStatus(
           warnings.length
             ? "AES-256 PDF saved. QPDF reported warnings; verify the output before sharing."
@@ -5440,6 +5839,10 @@ async function renderIntegrity() {
           `Could not create an AES-256 encrypted PDF: ${error?.message || "Unexpected error."}`,
         );
       } finally {
+        if (encryptInput?.byteLength) encryptInput.fill(0);
+        if (generatedSource) generatedSource.fill(0);
+        if (encryptedOutput?.byteLength) encryptedOutput.fill(0);
+        if (passInput) passInput.value = "";
         qpdf?.terminate();
       }
     });
