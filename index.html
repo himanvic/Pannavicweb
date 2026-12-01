@@ -103,13 +103,27 @@
   <main class="hub-view container view-animate" id="hubView">
     <section class="hub-hero reveal-item">
       <div class="hero-kicker">
-        <span>Private workspace &bull; any device</span>
+        <span>100% On-Device &bull; Zero Cloud Uploads</span>
       </div>
       <h1>Documents handled privately, <span class="gradient-span">right on your device.</span></h1>
       <p>
         Open PDFs, Word, and PowerPoint decks, compress to exact upload limits, convert dark slides for printing, redact permanently, and lock PDFs — zero server uploads.
-        Built for students and everyday document tasks on Windows, Android, Apple devices, and other modern browsers.
       </p>
+    </section>
+
+    <section class="hub-dropzone-wrap reveal-item" aria-label="Quick local file opener">
+      <div class="hub-dropzone" id="hubDropZone">
+        <div class="hub-dropzone-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><polyline points="9 15 12 12 15 15"/></svg>
+        </div>
+        <h2>Open PDF, Office, or Image locally — zero cloud uploads</h2>
+        <p>Drop files anywhere here to open directly in browser memory with WebAssembly.</p>
+        <div class="hub-dropzone-actions">
+          <label class="hub-open-btn" id="hubOpenFileBtn" for="primaryFileInput">+ Open File</label>
+          <button class="btn-sample" id="hubSampleBtn" type="button">Try Sample PDF</button>
+        </div>
+        <span class="hub-dropzone-formats">PDF &bull; DOCX &bull; XLSX &bull; PPTX &bull; PNG &bull; HEIC</span>
+      </div>
     </section>
 
     <section class="hub-grid" id="hubToolGrid" aria-label="All Offline Tools">
