@@ -3644,6 +3644,26 @@ async function renderAppleConvert() {
 }
 
 // ---------------- 0A. Interactive Document Reader (PDF + DOCX + PPTX + CSV + IMG + Direct Cursor Ink/Pan) ----------------
+function buildFolioTopbar({ fileName, iconSvg, toggleBtnHtml = "", centerHtml = "", rightHtml = "" }) {
+  return `
+    <header class="folio-topbar">
+      <div class="folio-topbar-left">
+        <button class="folio-icon-btn" id="folioBackBtn" type="button" title="Back to All Tools" aria-label="Back to All Tools">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="15 18 9 12 15 6"/></svg>
+        </button>
+        ${toggleBtnHtml}
+        <div class="folio-doc-meta">
+          ${iconSvg}
+          <span class="folio-doc-name" title="${escapeHtml(fileName)}">${escapeHtml(fileName)}</span>
+          <span class="folio-offline-chip">Offline</span>
+        </div>
+        <label class="folio-open-chip" for="primaryFileInput" title="Open another file">+ Open</label>
+      </div>
+      <div class="folio-topbar-center">${centerHtml}</div>
+      <div class="folio-topbar-right">${rightHtml}</div>
+    </header>`;
+}
+
 async function renderReader() {
   const renderGeneration = ++readerRenderGeneration;
   const f = state.files[0];
@@ -4622,34 +4642,114 @@ async function renderReader() {
   }
 
   if (isDocx) {
-    document
-      .getElementById("readerOfficeToPdfBtn")
-      ?.addEventListener("click", async () => {
-        setStatus(`Converting ${f.name} to PDF locally...`);
-        const pdfBytes = await convertOfficeFileToPdf(f);
-        triggerDownload(pdfBytes, f.name.replace(/\.[^.]+$/, "") + ".pdf");
-        setStatus(`Exported PDF (${fmtSize(pdfBytes.length)}).`);
-      });
     try {
       const archive = await extractZipArchive(f.bytes, true);
-      if (!archive.xml["word/document.xml"])
-        throw new Error("No document.xml found");
-      workspaceStage.innerHTML = `<div class="docx-paper">${buildDocxHtml(archive)}</div>`;
+      if (!archive.xml["word/document.xml"]) throw new Error("No document.xml found");
+      const docHtml = buildDocxHtml(archive);
+      state.readerDocxMode = state.readerDocxMode || "width";
+      let docxRailOpen = state.readerDrawerOpen !== false;
+      const paintDocx = () => {
+        workspaceStage.innerHTML = `
+          <div class="folio-office-shell">
+            ${buildFolioTopbar({
+              fileName: f.name,
+              iconSvg: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>`,
+              toggleBtnHtml: `<button class="folio-icon-btn ${docxRailOpen ? "active" : ""}" id="docxRailToggle" type="button" title="Toggle Headings Outline" aria-label="Toggle Headings Outline"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="9" y1="3" x2="9" y2="21"/></svg></button>`,
+              centerHtml: `
+                <div class="folio-pill-group">
+                  <button class="folio-pill-btn" id="docxZoomOut" type="button" aria-label="Zoom out">&minus;</button>
+                  <span class="folio-zoom-val">${Math.round(state.readerZoom * 100)}%</span>
+                  <button class="folio-pill-btn" id="docxZoomIn" type="button" aria-label="Zoom in">+</button>
+                </div>
+                <div class="folio-segmented" role="group" aria-label="Document width">
+                  <button class="folio-seg-btn ${state.readerDocxMode === "width" ? "active" : ""}" data-docx-mode="width" type="button">Page Width</button>
+                  <button class="folio-seg-btn ${state.readerDocxMode === "reading" ? "active" : ""}" data-docx-mode="reading" type="button">Reading</button>
+                </div>`,
+              rightHtml: `
+                <select class="folio-tone-select" id="docxToneSelect" aria-label="Paper tone">
+                  <option value="normal" ${state.readerTone === "normal" ? "selected" : ""}>Normal</option>
+                  <option value="sepia" ${state.readerTone === "sepia" ? "selected" : ""}>Sepia</option>
+                  <option value="night" ${state.readerTone === "night" ? "selected" : ""}>Night</option>
+                </select>
+                <button class="folio-save-btn" id="folioExportPdfBtn" type="button">Export PDF</button>`,
+            })}
+            <div class="folio-workspace">
+              <aside class="folio-rail" id="docxOutlineRail" ${docxRailOpen ? "" : "hidden"} aria-label="Document outline">
+                <div style="font-size:11px;font-weight:700;color:var(--muted);letter-spacing:0.06em;padding:4px 10px 8px;">HEADINGS</div>
+                <nav id="docxOutlineList" style="display:flex;flex-direction:column;gap:2px;"></nav>
+                <div class="folio-rail-stats" id="docxStats"></div>
+              </aside>
+              <div class="folio-doc-stage">
+                <article class="folio-doc-paper docx-paper tone-${state.readerTone} ${state.readerDocxMode === "reading" ? "is-reading" : ""}" id="docxPaperEl" style="zoom:${state.readerZoom};">
+                  ${docHtml}
+                </article>
+              </div>
+            </div>
+          </div>`;
+        const paper = document.getElementById("docxPaperEl");
+        const outlineList = document.getElementById("docxOutlineList");
+        const statsEl = document.getElementById("docxStats");
+        if (paper && outlineList) {
+          const headings = Array.from(paper.querySelectorAll("h1, h2, h3")).slice(0, 50);
+          if (!headings.length) {
+            outlineList.innerHTML = `<span style="font-size:12px;color:var(--muted);padding:4px 10px;">No headings found.</span>`;
+          } else {
+            headings.forEach((h, i) => {
+              h.id = h.id || `docx-h-${i}`;
+              const a = document.createElement("a");
+              a.href = `#${h.id}`;
+              a.className = `folio-outline-link ${h.tagName === "H3" ? "is-sub" : ""}`;
+              a.textContent = h.textContent.trim() || `Section ${i + 1}`;
+              outlineList.appendChild(a);
+            });
+          }
+          if (statsEl) {
+            const words = (paper.textContent || "").trim().split(/\s+/).filter(Boolean).length;
+            const paras = paper.querySelectorAll("p").length;
+            const imgs = paper.querySelectorAll("img").length;
+            statsEl.innerHTML = `<span>${words.toLocaleString()} words</span><span>${paras} paragraphs &middot; ${imgs} images</span>`;
+          }
+        }
+        document.getElementById("folioBackBtn")?.addEventListener("click", openHub);
+        document.getElementById("docxRailToggle")?.addEventListener("click", () => {
+          docxRailOpen = !docxRailOpen;
+          state.readerDrawerOpen = docxRailOpen;
+          paintDocx();
+        });
+        document.getElementById("docxZoomOut")?.addEventListener("click", () => {
+          state.readerZoom = Math.max(0.6, Number((state.readerZoom - 0.1).toFixed(2)));
+          paintDocx();
+        });
+        document.getElementById("docxZoomIn")?.addEventListener("click", () => {
+          state.readerZoom = Math.min(2.0, Number((state.readerZoom + 0.1).toFixed(2)));
+          paintDocx();
+        });
+        workspaceStage.querySelectorAll("[data-docx-mode]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            state.readerDocxMode = btn.dataset.docxMode;
+            paintDocx();
+          });
+        });
+        document.getElementById("docxToneSelect")?.addEventListener("change", (e) => {
+          state.readerTone = e.target.value;
+          try { localStorage.setItem("pannavic_pref_tone", state.readerTone); } catch {}
+          paintDocx();
+        });
+        document.getElementById("folioExportPdfBtn")?.addEventListener("click", async () => {
+          setStatus(`Converting ${f.name} to PDF locally...`);
+          const pdfBytes = await convertOfficeFileToPdf(f);
+          triggerDownload(pdfBytes, f.name.replace(/\.[^.]+$/, "") + ".pdf");
+          setStatus(`Exported PDF (${fmtSize(pdfBytes.length)}).`);
+        });
+      };
+      paintDocx();
     } catch {
-      workspaceStage.innerHTML = `<p style="color:var(--red);">Unable to decode this .docx archive cleanly in-browser.</p>`;
+      workspaceStage.innerHTML = `<p style="color:var(--red);padding:24px;">Unable to decode this .docx archive cleanly in-browser.</p>`;
     }
     return;
   }
 
   if (isPptx) {
-    document
-      .getElementById("readerOfficeToPdfBtn")
-      ?.addEventListener("click", async () => {
-        setStatus(`Converting ${f.name} slides to PDF locally...`);
-        const pdfBytes = await convertOfficeFileToPdf(f);
-        triggerDownload(pdfBytes, f.name.replace(/\.[^.]+$/, "") + ".pdf");
-        setStatus(`Exported slides PDF (${fmtSize(pdfBytes.length)}).`);
-      });
     try {
       if (!state.cachedPptx || state.cachedPptx.bytes !== f.bytes) {
         setStatus("Indexing presentation slides lazily...");
@@ -4663,189 +4763,269 @@ async function renderReader() {
       state.readerPage = Math.max(1, Math.min(slides.length, state.readerPage));
       const s = slides[state.readerPage - 1];
 
-      // Lazy-decode ONLY the active slide's images so 60MB+ decks open instantly without lagging!
       const picUrls = {};
       for (const el of s.elements) {
         if (el.type === "pic" && el.mediaPath && !picUrls[el.mediaPath]) {
-          const mb = await decodeZipEntryBytes(
-            f.bytes,
-            archive.index[el.mediaPath],
-          );
+          const mb = await decodeZipEntryBytes(f.bytes, archive.index[el.mediaPath]);
           if (mb)
             picUrls[el.mediaPath] = trackBlobUrl(
-              URL.createObjectURL(
-                new Blob([mb], { type: mediaMime(el.mediaPath) }),
-              ),
+              URL.createObjectURL(new Blob([mb], { type: mediaMime(el.mediaPath) })),
             );
         }
       }
 
-      const toCqw = (pt) =>
-        `${((pt / Math.max(320, slidePtW)) * 100).toFixed(3)}cqw`;
+      const toCqw = (pt) => `${((pt / Math.max(320, slidePtW)) * 100).toFixed(3)}cqw`;
+      const stripOpen = state.readerDrawerOpen !== false;
+      const slideThumbTitle = (sl) => {
+        for (const el of sl.elements || []) {
+          const txt = (el.paragraphs || []).map((p) => p.text || "").join(" ").trim();
+          if (txt) return txt.slice(0, 42);
+        }
+        return `Slide ${sl.num}`;
+      };
+
       workspaceStage.innerHTML = `
-        <div class="reader-toolbar">
-          <div class="preset-row">
-            <button class="chip-btn" id="pptxPrevBtn" type="button" ${state.readerPage <= 1 ? "disabled" : ""}>&larr; Prev Slide</button>
-            <span style="padding:6px 10px;font-weight:700;font-size:13px;">Slide ${s.num} / ${slides.length}</span>
-            <button class="chip-btn" id="pptxNextBtn" type="button" ${state.readerPage >= slides.length ? "disabled" : ""}>Next Slide &rarr;</button>
-          </div>
-          <span style="font-size:12px;color:var(--muted);">Lazy Slide Render (${fmtSize(f.bytes.length)})</span>
-        </div>
-        <div class="pptx-stage-wrap">
-          <div class="pptx-slide-surface" style="aspect-ratio:${aspect.toFixed(4)};background:${safeCssBackground(s.bgColor, "#ffffff")};max-width:${Math.round(920 * state.readerZoom)}px;">
-            ${s.elements
-              .map((el) => {
-                const posStyle = `left:${(el.x * 100).toFixed(2)}%;top:${(el.y * 100).toFixed(2)}%;width:${(el.w * 100).toFixed(2)}%;height:${(el.h * 100).toFixed(2)}%;`;
-                if (el.type === "pic") {
-                  const u = picUrls[el.mediaPath];
-                  return u
-                    ? `<div class="pptx-layer-pic" style="${posStyle}"><img src="${u}" alt="Slide image" /></div>`
-                    : "";
-                }
-                if (el.type === "table") {
-                  return `<div class="pptx-layer-shape" style="${posStyle};overflow:auto;background:rgba(255,255,255,0.94);padding:0.5%;"><table class="csv-table" style="font-size:${toCqw(11)};"><tbody>${el.rows.map((r) => `<tr>${r.map((c) => `<td>${escapeHtml(c)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
-                }
-                const vAlign =
-                  el.anchor === "ctr"
-                    ? "justify-content:center;"
-                    : el.anchor === "b"
-                      ? "justify-content:flex-end;"
-                      : "justify-content:flex-start;";
-                const bgCss =
-                  el.bg !== "transparent"
-                    ? `background:${safeCssBackground(el.bg, "transparent")};`
-                    : "";
-                const brdCss = el.borderClr
-                  ? `border:1.5px solid ${safeCssColor(el.borderClr, "transparent")};`
-                  : "";
-                const radCss =
-                  el.rounded || bgCss || brdCss ? "border-radius:0.8cqw;" : "";
-                const inner = el.paragraphs
-                  .map((p) => {
-                    const align =
-                      p.algn === "ctr"
-                        ? "center"
-                        : p.algn === "r"
-                          ? "right"
-                          : "left";
-                    const spans =
-                      p.runs && p.runs.length
-                        ? p.runs
-                            .map((r) =>
-                              r.br
-                                ? "<br/>"
-                                : `<span style="color:${safeCssColor(r.color, "#111827")};font-size:${toCqw(r.szPt)};font-weight:${r.bold ? 700 : 400};">${escapeHtml(r.text)}</span>`,
-                            )
-                            .join("")
-                        : `<span style="color:${safeCssColor(p.color, "#111827")};font-size:${toCqw(p.szPt)};font-weight:${p.bold ? 700 : 400};">${escapeHtml(p.text)}</span>`;
-                    return `<div style="text-align:${align};margin-bottom:0.25cqw;">${spans}</div>`;
+        <div class="folio-office-shell">
+          ${buildFolioTopbar({
+            fileName: f.name,
+            iconSvg: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>`,
+            toggleBtnHtml: `<button class="folio-icon-btn ${stripOpen ? "active" : ""}" id="pptxStripToggle" type="button" title="Toggle Slides Strip" aria-label="Toggle Slides Strip"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="9" y1="3" x2="9" y2="21"/></svg></button>`,
+            centerHtml: `
+              <div class="folio-pill-group">
+                <button class="folio-pill-btn" id="pptxPrevBtn" type="button" ${state.readerPage <= 1 ? "disabled" : ""} aria-label="Previous slide">&lsaquo;</button>
+                <span class="folio-zoom-val">Slide ${s.num} / ${slides.length}</span>
+                <button class="folio-pill-btn" id="pptxNextBtn" type="button" ${state.readerPage >= slides.length ? "disabled" : ""} aria-label="Next slide">&rsaquo;</button>
+              </div>
+              <div class="folio-pill-group">
+                <button class="folio-pill-btn" id="pptxZoomOut" type="button" aria-label="Zoom out">&minus;</button>
+                <span class="folio-zoom-val">${Math.round(state.readerZoom * 100)}%</span>
+                <button class="folio-pill-btn" id="pptxZoomIn" type="button" aria-label="Zoom in">+</button>
+              </div>`,
+            rightHtml: `
+              <button class="folio-pill-action" id="pptxPresentBtn" type="button">Present</button>
+              <button class="folio-save-btn" id="pptxExportPdfBtn" type="button">Export PDF</button>`,
+          })}
+          <div class="folio-workspace">
+            <aside class="folio-slide-strip" id="pptxSlideStrip" ${stripOpen ? "" : "hidden"} aria-label="Slide thumbnails">
+              ${slides.map((sl) => `
+                <button class="folio-slide-thumb ${sl.num === s.num ? "active" : ""}" data-slide-jump="${sl.num}" type="button">
+                  <span class="folio-slide-thumb-num">${String(sl.num).padStart(2, "0")}</span>
+                  <div class="folio-slide-thumb-box" style="background:${safeCssBackground(sl.bgColor, "#ffffff")};">${escapeHtml(slideThumbTitle(sl))}</div>
+                </button>`).join("")}
+            </aside>
+            <div class="folio-pptx-stage" id="pptxStageArea">
+              <div class="pptx-slide-surface" style="aspect-ratio:${aspect.toFixed(4)};background:${safeCssBackground(s.bgColor, "#ffffff")};width:min(100%, ${Math.round(920 * state.readerZoom)}px);">
+                ${s.elements
+                  .map((el) => {
+                    const posStyle = `left:${(el.x * 100).toFixed(2)}%;top:${(el.y * 100).toFixed(2)}%;width:${(el.w * 100).toFixed(2)}%;height:${(el.h * 100).toFixed(2)}%;`;
+                    if (el.type === "pic") {
+                      const u = picUrls[el.mediaPath];
+                      return u ? `<div class="pptx-layer-pic" style="${posStyle}"><img src="${u}" alt="Slide image" /></div>` : "";
+                    }
+                    if (el.type === "table") {
+                      return `<div class="pptx-layer-shape" style="${posStyle};overflow:auto;background:rgba(255,255,255,0.94);padding:0.5%;"><table class="csv-table" style="font-size:${toCqw(11)};"><tbody>${el.rows.map((r) => `<tr>${r.map((c) => `<td>${escapeHtml(c)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+                    }
+                    const vAlign = el.anchor === "ctr" ? "justify-content:center;" : el.anchor === "b" ? "justify-content:flex-end;" : "justify-content:flex-start;";
+                    const bgCss = el.bg !== "transparent" ? `background:${safeCssBackground(el.bg, "transparent")};` : "";
+                    const brdCss = el.borderClr ? `border:1.5px solid ${safeCssColor(el.borderClr, "transparent")};` : "";
+                    const radCss = el.rounded || bgCss || brdCss ? "border-radius:0.8cqw;" : "";
+                    const inner = el.paragraphs
+                      .map((p) => {
+                        const align = p.algn === "ctr" ? "center" : p.algn === "r" ? "right" : "left";
+                        const spans = p.runs && p.runs.length
+                          ? p.runs.map((r) => r.br ? "<br/>" : `<span style="color:${safeCssColor(r.color, "#111827")};font-size:${toCqw(r.szPt)};font-weight:${r.bold ? 700 : 400};">${escapeHtml(r.text)}</span>`).join("")
+                          : `<span style="color:${safeCssColor(p.color, "#111827")};font-size:${toCqw(p.szPt)};font-weight:${p.bold ? 700 : 400};">${escapeHtml(p.text)}</span>`;
+                        return `<div style="text-align:${align};margin-bottom:0.25cqw;">${spans}</div>`;
+                      })
+                      .join("");
+                    return `<div class="pptx-layer-shape" style="${posStyle}${vAlign}${bgCss}${brdCss}${radCss}">${inner}</div>`;
                   })
-                  .join("");
-                return `<div class="pptx-layer-shape" style="${posStyle}${vAlign}${bgCss}${brdCss}${radCss}">${inner}</div>`;
-              })
-              .join("")}
+                  .join("")}
+              </div>
+            </div>
           </div>
         </div>`;
 
-      document.getElementById("pptxPrevBtn")?.addEventListener("click", () => {
-        state.readerPage--;
+      document.getElementById("folioBackBtn")?.addEventListener("click", openHub);
+      document.getElementById("pptxStripToggle")?.addEventListener("click", () => {
+        state.readerDrawerOpen = !stripOpen;
         renderReader();
       });
-      document.getElementById("pptxNextBtn")?.addEventListener("click", () => {
-        state.readerPage++;
-        renderReader();
+      document.getElementById("pptxPrevBtn")?.addEventListener("click", () => { state.readerPage--; renderReader(); });
+      document.getElementById("pptxNextBtn")?.addEventListener("click", () => { state.readerPage++; renderReader(); });
+      document.getElementById("pptxZoomOut")?.addEventListener("click", () => { state.readerZoom = Math.max(0.6, Number((state.readerZoom - 0.1).toFixed(2))); renderReader(); });
+      document.getElementById("pptxZoomIn")?.addEventListener("click", () => { state.readerZoom = Math.min(1.6, Number((state.readerZoom + 0.1).toFixed(2))); renderReader(); });
+      document.getElementById("pptxPresentBtn")?.addEventListener("click", async () => {
+        try {
+          const stage = document.getElementById("pptxStageArea");
+          if (stage && !document.fullscreenElement) await stage.requestFullscreen();
+        } catch {}
+      });
+      document.getElementById("pptxExportPdfBtn")?.addEventListener("click", async () => {
+        setStatus(`Converting ${f.name} slides to PDF locally...`);
+        const pdfBytes = await convertOfficeFileToPdf(f);
+        triggerDownload(pdfBytes, f.name.replace(/\.[^.]+$/, "") + ".pdf");
+        setStatus(`Exported slides PDF (${fmtSize(pdfBytes.length)}).`);
+      });
+      workspaceStage.querySelectorAll("[data-slide-jump]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          state.readerPage = Number(btn.dataset.slideJump);
+          renderReader();
+        });
       });
       setStatus(`Showing Slide ${s.num} of ${slides.length}.`);
     } catch {
-      workspaceStage.innerHTML = `<p style="color:var(--red);">Unable to decode this .pptx deck cleanly in-browser.</p>`;
+      workspaceStage.innerHTML = `<p style="color:var(--red);padding:24px;">Unable to decode this .pptx deck cleanly in-browser.</p>`;
     }
     return;
   }
 
-  if (isXlsx || isLegacyXls) {
-    document
-      .getElementById("readerOfficeToPdfBtn")
-      ?.addEventListener("click", async () => {
-        setStatus(`Converting ${f.name} to PDF locally...`);
-        const pdfBytes = await convertOfficeFileToPdf(f);
-        triggerDownload(pdfBytes, f.name.replace(/\.[^.]+$/, "") + ".pdf");
-        setStatus(`Exported PDF (${fmtSize(pdfBytes.length)}).`);
-      });
-    try {
-      const sheets = isLegacyXls
-        ? await parseXlsSheets(f.bytes)
-        : parseXlsxSheets(await extractZipArchive(f.bytes, false));
-      const renderSheetsHtml = (query = "", sortCol = -1, sortAsc = true) => {
-        const q = query.trim().toLowerCase();
-        return sheets.map((sh, sIdx) => {
-          const head = sh.rows[0] || [];
-          let body = sh.rows.slice(1);
-          if (q) body = body.filter(r => r.some(c => String(c).toLowerCase().includes(q)));
-          if (sortCol >= 0) {
-            body = [...body].sort((a, b) => {
-              const av = String(a[sortCol] ?? "");
-              const bv = String(b[sortCol] ?? "");
-              const an = Number(av), bn = Number(bv);
-              if (av !== "" && bv !== "" && !Number.isNaN(an) && !Number.isNaN(bn)) return sortAsc ? an - bn : bn - an;
-              return sortAsc ? av.localeCompare(bv) : bv.localeCompare(av);
-            });
-          }
-          return `
-            <div class="office-slide-card" style="margin-bottom:14px;">
-              <div class="office-slide-num">SHEET: ${escapeHtml(sh.name)} (${body.length} rows)</div>
-              <div class="csv-table-wrap">
-                <table class="csv-table" data-sheet-idx="${sIdx}">
-                  <thead><tr>${head.map((c, ci) => `<th class="is-sortable" data-sort-col="${ci}" title="Click to sort">${escapeHtml(c)} ${sortCol === ci ? (sortAsc ? "&#9650;" : "&#9660;") : ""}</th>`).join("")}</tr></thead>
-                  <tbody>${body.map(r => `<tr>${r.map(c => `<td>${escapeHtml(c)}</td>`).join("")}</tr>`).join("")}</tbody>
-                </table>
-              </div>
-            </div>`;
-        }).join("") || "<p>No worksheet data found.</p>";
-      };
-      let sheetQuery = "", sortCol = -1, sortAsc = true;
-      const paintXlsx = () => {
-        workspaceStage.innerHTML = `
-          <div class="sheet-filter-bar">
-            <label class="sr-only" for="sheetSearchInput">Filter rows</label>
-            <input class="sheet-search-input" id="sheetSearchInput" type="search" placeholder="Search rows across sheets..." value="${escapeHtml(sheetQuery)}" />
-            <span style="font-size:12px;color:var(--muted);">Click any column header to sort</span>
-          </div>
-          <div id="sheetsHost">${renderSheetsHtml(sheetQuery, sortCol, sortAsc)}</div>
-        `;
-        document.getElementById("sheetSearchInput")?.addEventListener("input", e => {
-          sheetQuery = e.target.value;
-          document.getElementById("sheetsHost").innerHTML = renderSheetsHtml(sheetQuery, sortCol, sortAsc);
-          bindSortHeaders();
+  const renderFolioSpreadsheet = (sheets) => {
+    let activeSheet = 0, sheetQuery = "", sortCol = -1, sortAsc = true, wrapText = false;
+    let selectedCoord = "A1", selectedVal = "";
+    const colLetter = (idx) => {
+      let s = "", n = idx + 1;
+      while (n > 0) { const r = (n - 1) % 26; s = String.fromCharCode(65 + r) + s; n = Math.floor((n - 1) / 26); }
+      return s;
+    };
+    const buildGrid = () => {
+      const sh = sheets[activeSheet] || { name: "Sheet1", rows: [] };
+      const head = sh.rows[0] || [];
+      let body = sh.rows.slice(1);
+      const q = sheetQuery.trim().toLowerCase();
+      if (q) body = body.filter((r) => r.some((c) => String(c).toLowerCase().includes(q)));
+      if (sortCol >= 0) {
+        body = [...body].sort((a, b) => {
+          const av = String(a[sortCol] ?? ""), bv = String(b[sortCol] ?? "");
+          const an = Number(av), bn = Number(bv);
+          if (av !== "" && bv !== "" && !Number.isNaN(an) && !Number.isNaN(bn)) return sortAsc ? an - bn : bn - an;
+          return sortAsc ? av.localeCompare(bv) : bv.localeCompare(av);
         });
-        const bindSortHeaders = () => {
-          workspaceStage.querySelectorAll("[data-sort-col]").forEach(th => {
-            th.addEventListener("click", () => {
-              const ci = Number(th.dataset.sortCol);
-              if (sortCol === ci) sortAsc = !sortAsc;
-              else { sortCol = ci; sortAsc = true; }
-              document.getElementById("sheetsHost").innerHTML = renderSheetsHtml(sheetQuery, sortCol, sortAsc);
-              bindSortHeaders();
-            });
-          });
-        };
-        bindSortHeaders();
-      };
-      paintXlsx();
-    } catch (err) {
-      console.error("Excel decode error:", err);
-      workspaceStage.innerHTML = `<p style="color:var(--red);">Unable to decode this Excel workbook cleanly in-browser (${escapeHtml(err?.message || "Invalid workbook")}).</p>`;
-    }
-    return;
-  }
+      }
+      const gridHost = document.getElementById("folioGridHost");
+      const statsEl = document.getElementById("folioSheetStats");
+      if (statsEl) statsEl.textContent = `${body.length} rows × ${head.length} cols`;
+      if (!gridHost) return;
+      if (!head.length && !body.length) {
+        gridHost.innerHTML = `<p style="padding:24px;color:var(--muted);">No worksheet data found.</p>`;
+        return;
+      }
+      gridHost.innerHTML = `
+        <table class="folio-grid-table ${wrapText ? "is-wrapped" : ""}">
+          <thead>
+            <tr>
+              <th class="folio-row-num">#</th>
+              ${head.map((c, ci) => `<th data-sort-col="${ci}" title="Click to sort">${colLetter(ci)} · ${escapeHtml(c)} ${sortCol === ci ? (sortAsc ? "&#9650;" : "&#9660;") : ""}</th>`).join("")}
+            </tr>
+          </thead>
+          <tbody>
+            ${body.map((r, ri) => `
+              <tr>
+                <td class="folio-row-num">${ri + 1}</td>
+                ${head.map((_, ci) => {
+                  const val = String(r[ci] ?? "");
+                  const coord = `${colLetter(ci)}${ri + 2}`;
+                  return `<td data-cell-coord="${coord}" data-cell-val="${escapeHtml(val)}" class="${selectedCoord === coord ? "is-selected-cell" : ""}">${escapeHtml(val)}</td>`;
+                }).join("")}
+              </tr>`).join("")}
+          </tbody>
+        </table>`;
+      gridHost.querySelectorAll("[data-sort-col]").forEach((th) => {
+        th.addEventListener("click", () => {
+          const ci = Number(th.dataset.sortCol);
+          if (sortCol === ci) sortAsc = !sortAsc;
+          else { sortCol = ci; sortAsc = true; }
+          buildGrid();
+        });
+      });
+      gridHost.querySelectorAll("[data-cell-coord]").forEach((td) => {
+        td.addEventListener("click", () => {
+          gridHost.querySelector(".is-selected-cell")?.classList.remove("is-selected-cell");
+          td.classList.add("is-selected-cell");
+          selectedCoord = td.dataset.cellCoord;
+          selectedVal = td.dataset.cellVal || "—";
+          const coordEl = document.getElementById("folioFxCoord");
+          const valEl = document.getElementById("folioFxVal");
+          if (coordEl) coordEl.textContent = selectedCoord;
+          if (valEl) valEl.textContent = selectedVal;
+        });
+      });
+    };
 
-  document
-    .getElementById("readerOfficeToPdfBtn")
-    ?.addEventListener("click", async () => {
+    workspaceStage.innerHTML = `
+      <div class="folio-office-shell">
+        ${buildFolioTopbar({
+          fileName: f.name,
+          iconSvg: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="9" y1="21" x2="9" y2="9"/></svg>`,
+          centerHtml: `
+            <div class="folio-sheet-search">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="20" y1="20" x2="16.2" y2="16.2"/></svg>
+              <label class="sr-only" for="sheetSearchInput">Filter rows or search cells</label>
+              <input id="sheetSearchInput" type="search" placeholder="Filter rows or search cells..." value="${escapeHtml(sheetQuery)}" />
+            </div>`,
+          rightHtml: `
+            <button class="folio-pill-action ${wrapText ? "active" : ""}" id="folioWrapBtn" type="button">Wrap Text</button>
+            <button class="folio-pill-action" id="folioExportCsvBtn" type="button">Export CSV</button>
+            <button class="folio-save-btn" id="folioExportPdfBtn" type="button">Export PDF</button>`,
+        })}
+        <div class="folio-fx-bar">
+          <div class="folio-fx-left">
+            <span class="folio-fx-coord" id="folioFxCoord">${selectedCoord}</span>
+            <span style="color:var(--primary);font-style:italic;font-weight:700;">fx</span>
+            <span class="folio-fx-val" id="folioFxVal">${escapeHtml(selectedVal || "Click any cell to inspect")}</span>
+          </div>
+          <span class="folio-zoom-val" id="folioSheetStats"></span>
+        </div>
+        <div class="folio-grid-scroll" id="folioGridHost"></div>
+        <div class="folio-sheet-tabs" role="tablist" aria-label="Workbook sheets">
+          ${sheets.map((sh, i) => `<button class="folio-sheet-tab ${i === activeSheet ? "active" : ""}" data-sheet-tab="${i}" role="tab" aria-selected="${i === activeSheet}" type="button">${escapeHtml(sh.name || `Sheet ${i + 1}`)}</button>`).join("")}
+        </div>
+      </div>`;
+
+    buildGrid();
+    document.getElementById("folioBackBtn")?.addEventListener("click", openHub);
+    document.getElementById("sheetSearchInput")?.addEventListener("input", (e) => { sheetQuery = e.target.value; buildGrid(); });
+    document.getElementById("folioWrapBtn")?.addEventListener("click", (e) => {
+      wrapText = !wrapText;
+      e.currentTarget.classList.toggle("active", wrapText);
+      buildGrid();
+    });
+    document.getElementById("folioExportCsvBtn")?.addEventListener("click", () => {
+      const sh = sheets[activeSheet] || { name: "sheet", rows: [] };
+      const csv = sh.rows.map((r) => r.map((c) => `"${String(c ?? "").replace(/"/g, '""')}"`).join(",")).join("\n");
+      triggerDownload(new TextEncoder().encode(csv), `${f.name.replace(/\.[^.]+$/, "")}-${sh.name || "sheet"}.csv`, "text/csv");
+    });
+    document.getElementById("folioExportPdfBtn")?.addEventListener("click", async () => {
       setStatus(`Converting ${f.name} to PDF locally...`);
       const pdfBytes = await convertOfficeFileToPdf(f);
       triggerDownload(pdfBytes, f.name.replace(/\.[^.]+$/, "") + ".pdf");
       setStatus(`Exported PDF (${fmtSize(pdfBytes.length)}).`);
     });
+    workspaceStage.querySelectorAll("[data-sheet-tab]").forEach((tab) => {
+      tab.addEventListener("click", () => {
+        activeSheet = Number(tab.dataset.sheetTab);
+        sortCol = -1;
+        workspaceStage.querySelectorAll("[data-sheet-tab]").forEach((t, idx) => {
+          t.classList.toggle("active", idx === activeSheet);
+          t.setAttribute("aria-selected", String(idx === activeSheet));
+        });
+        buildGrid();
+      });
+    });
+  };
+
+  if (isXlsx || isLegacyXls) {
+    try {
+      const sheets = isLegacyXls
+        ? await parseXlsSheets(f.bytes)
+        : parseXlsxSheets(await extractZipArchive(f.bytes, false));
+      renderFolioSpreadsheet(sheets);
+    } catch (err) {
+      console.error("Excel decode error:", err);
+      workspaceStage.innerHTML = `<p style="color:var(--red);padding:24px;">Unable to decode this Excel workbook cleanly in-browser (${escapeHtml(err?.message || "Invalid workbook")}).</p>`;
+    }
+    return;
+  }
 
   if (isImg) {
     let url;
@@ -4853,7 +5033,7 @@ async function renderReader() {
       url = await createReaderImagePreviewUrl(f);
     } catch (err) {
       if (renderGeneration !== readerRenderGeneration) return;
-      workspaceStage.innerHTML = `<p style="color:var(--red);">Unable to create a safe image preview for this file.</p>`;
+      workspaceStage.innerHTML = `<p style="color:var(--red);padding:24px;">Unable to create a safe image preview for this file.</p>`;
       setStatus(err?.message || "Unable to create an image preview.");
       return;
     }
@@ -4862,80 +5042,114 @@ async function renderReader() {
       transientBlobUrls.delete(url);
       return;
     }
-    workspaceStage.innerHTML = `<div class="preview-box"><img src="${url}" alt="${escapeHtml(f.name)}" /></div>`;
+    const paintImg = () => {
+      workspaceStage.innerHTML = `
+        <div class="folio-office-shell">
+          ${buildFolioTopbar({
+            fileName: f.name,
+            iconSvg: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>`,
+            centerHtml: `
+              <div class="folio-pill-group">
+                <button class="folio-pill-btn" id="imgZoomOut" type="button" aria-label="Zoom out">&minus;</button>
+                <span class="folio-zoom-val">${Math.round(state.readerZoom * 100)}%</span>
+                <button class="folio-pill-btn" id="imgZoomIn" type="button" aria-label="Zoom in">+</button>
+              </div>
+              <button class="folio-pill-action" id="imgRotateBtn" type="button">Rotate ${state.readerRotate}&deg;</button>`,
+            rightHtml: `
+              <button class="folio-pill-action" id="imgDownloadBtn" type="button">Download</button>
+              <button class="folio-save-btn" id="imgToPdfBtn" type="button">Export PDF</button>`,
+          })}
+          <div class="folio-image-stage preview-box">
+            <img src="${url}" alt="${escapeHtml(f.name)}" style="transform:scale(${state.readerZoom}) rotate(${state.readerRotate}deg);" />
+            <aside class="folio-dock" role="toolbar" aria-label="Image tools">
+              <button class="folio-tool-btn" id="dockImgZoomIn" type="button" title="Zoom in" aria-label="Zoom in"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="11" y1="8" x2="11" y2="14"/><line x1="8" y1="11" x2="14" y2="11"/></svg></button>
+              <button class="folio-tool-btn" id="dockImgZoomOut" type="button" title="Zoom out" aria-label="Zoom out"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="8" y1="11" x2="14" y2="11"/></svg></button>
+              <button class="folio-tool-btn" id="dockImgRotate" type="button" title="Rotate 90 degrees" aria-label="Rotate"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg></button>
+            </aside>
+          </div>
+        </div>`;
+      document.getElementById("folioBackBtn")?.addEventListener("click", openHub);
+      const zoomIn = () => { state.readerZoom = Math.min(3.0, Number((state.readerZoom + 0.2).toFixed(2))); paintImg(); };
+      const zoomOut = () => { state.readerZoom = Math.max(0.4, Number((state.readerZoom - 0.2).toFixed(2))); paintImg(); };
+      const rotate = () => { state.readerRotate = (state.readerRotate + 90) % 360; paintImg(); };
+      document.getElementById("imgZoomIn")?.addEventListener("click", zoomIn);
+      document.getElementById("dockImgZoomIn")?.addEventListener("click", zoomIn);
+      document.getElementById("imgZoomOut")?.addEventListener("click", zoomOut);
+      document.getElementById("dockImgZoomOut")?.addEventListener("click", zoomOut);
+      document.getElementById("imgRotateBtn")?.addEventListener("click", rotate);
+      document.getElementById("dockImgRotate")?.addEventListener("click", rotate);
+      document.getElementById("imgDownloadBtn")?.addEventListener("click", () => triggerDownload(f.bytes, f.name, f.type || "image/png"));
+      document.getElementById("imgToPdfBtn")?.addEventListener("click", async () => {
+        setStatus(`Converting ${f.name} to PDF locally...`);
+        const pdfBytes = await createImagePdfBytes(f);
+        triggerDownload(pdfBytes, f.name.replace(/\.[^.]+$/, "") + ".pdf");
+        setStatus(`Exported PDF (${fmtSize(pdfBytes.length)}).`);
+      });
+    };
+    paintImg();
     return;
   }
 
   if (isTextLike) {
     const rawText = new TextDecoder().decode(f.bytes);
     if (isCsv) {
-      const rows = rawText
-        .split(/\r?\n/)
-        .filter(Boolean)
-        .slice(0, 300)
-        .map((r) => r.split(","));
-      const head = rows[0] || [];
-      const origBody = rows.slice(1);
-      let csvQuery = "", csvSortCol = -1, csvSortAsc = true;
-      const paintCsv = () => {
-        const q = csvQuery.trim().toLowerCase();
-        let body = q ? origBody.filter(r => r.some(c => String(c).toLowerCase().includes(q))) : origBody;
-        if (csvSortCol >= 0) {
-          body = [...body].sort((a, b) => {
-            const av = String(a[csvSortCol] ?? ""), bv = String(b[csvSortCol] ?? "");
-            const an = Number(av), bn = Number(bv);
-            if (av !== "" && bv !== "" && !Number.isNaN(an) && !Number.isNaN(bn)) return csvSortAsc ? an - bn : bn - an;
-            return csvSortAsc ? av.localeCompare(bv) : bv.localeCompare(av);
-          });
-        }
-        const host = document.getElementById("csvHost");
-        if (host) {
-          host.innerHTML = `
-            <div class="csv-table-wrap">
-              <table class="csv-table">
-                <thead><tr>${head.map((cell, ci) => `<th class="is-sortable" data-csv-col="${ci}">${escapeHtml(cell)} ${csvSortCol === ci ? (csvSortAsc ? "&#9650;" : "&#9660;") : ""}</th>`).join("")}</tr></thead>
-                <tbody>${body.map((r) => `<tr>${r.map((c) => `<td>${escapeHtml(c)}</td>`).join("")}</tr>`).join("")}</tbody>
-              </table>
-            </div>`;
-          host.querySelectorAll("[data-csv-col]").forEach(th => {
-            th.addEventListener("click", () => {
-              const ci = Number(th.dataset.csvCol);
-              if (csvSortCol === ci) csvSortAsc = !csvSortAsc;
-              else { csvSortCol = ci; csvSortAsc = true; }
-              paintCsv();
-            });
-          });
-        }
-      };
-      workspaceStage.innerHTML = `
-        <div class="sheet-filter-bar">
-          <label class="sr-only" for="csvSearchInput">Filter CSV rows</label>
-          <input class="sheet-search-input" id="csvSearchInput" type="search" placeholder="Search CSV rows..." />
-          <span style="font-size:12px;color:var(--muted);">Click any column header to sort</span>
-        </div>
-        <div id="csvHost"></div>`;
-      paintCsv();
-      document.getElementById("csvSearchInput")?.addEventListener("input", e => { csvQuery = e.target.value; paintCsv(); });
-    } else if (isJson) {
-      let pretty = rawText;
-      try {
-        pretty = JSON.stringify(JSON.parse(rawText), null, 2);
-      } catch {}
-      workspaceStage.innerHTML = `<pre class="text-doc-view">${escapeHtml(pretty)}</pre>`;
-    } else if (lower.endsWith(".md")) {
-      const mdHtml = escapeHtml(rawText)
-        .replace(/^### (.+)$/gm, "<h3>$1</h3>")
-        .replace(/^## (.+)$/gm, "<h2>$1</h2>")
-        .replace(/^# (.+)$/gm, "<h1>$1</h1>")
-        .replace(/`([^`]+)`/g, "<code>$1</code>")
-        .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
-        .replace(/^- (.+)$/gm, "<li>$1</li>")
-        .replace(/\n{2,}/g, "<br/><br/>")
-        .replace(/\n/g, "<br/>");
-      workspaceStage.innerHTML = `<div class="docx-paper">${mdHtml}</div>`;
-    } else {
-      workspaceStage.innerHTML = `<pre class="text-doc-view">${escapeHtml(rawText)}</pre>`;
+      const rows = rawText.split(/\r?\n/).filter(Boolean).slice(0, 500).map((r) => r.split(","));
+      renderFolioSpreadsheet([{ name: f.name, rows }]);
+      return;
     }
+    let textMode = lower.endsWith(".md") ? "preview" : "raw";
+    let displayText = rawText;
+    if (isJson) {
+      try { displayText = JSON.stringify(JSON.parse(rawText), null, 2); } catch {}
+    }
+    const mdHtml = lower.endsWith(".md")
+      ? escapeHtml(rawText)
+          .replace(/^### (.+)$/gm, "<h3>$1</h3>")
+          .replace(/^## (.+)$/gm, "<h2>$1</h2>")
+          .replace(/^# (.+)$/gm, "<h1>$1</h1>")
+          .replace(/`([^`]+)`/g, "<code>$1</code>")
+          .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+          .replace(/^- (.+)$/gm, "<li>$1</li>")
+          .replace(/\n{2,}/g, "<br/><br/>")
+          .replace(/\n/g, "<br/>")
+      : "";
+    const paintText = () => {
+      workspaceStage.innerHTML = `
+        <div class="folio-office-shell">
+          ${buildFolioTopbar({
+            fileName: f.name,
+            iconSvg: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>`,
+            centerHtml: lower.endsWith(".md")
+              ? `<div class="folio-segmented" role="group" aria-label="View mode">
+                   <button class="folio-seg-btn ${textMode === "preview" ? "active" : ""}" data-txt-mode="preview" type="button">Preview</button>
+                   <button class="folio-seg-btn ${textMode === "raw" ? "active" : ""}" data-txt-mode="raw" type="button">Raw</button>
+                 </div>`
+              : "",
+            rightHtml: `
+              <button class="folio-pill-action" id="folioCopyTextBtn" type="button">Copy Text</button>
+              <button class="folio-save-btn" id="folioTextExportPdfBtn" type="button">Export PDF</button>`,
+          })}
+          <div class="folio-code-stage">
+            ${lower.endsWith(".md") && textMode === "preview"
+              ? `<article class="folio-doc-paper docx-paper tone-${state.readerTone}">${mdHtml}</article>`
+              : `<pre class="folio-code-card">${escapeHtml(displayText)}</pre>`}
+          </div>
+        </div>`;
+      document.getElementById("folioBackBtn")?.addEventListener("click", openHub);
+      workspaceStage.querySelectorAll("[data-txt-mode]").forEach((btn) => {
+        btn.addEventListener("click", () => { textMode = btn.dataset.txtMode; paintText(); });
+      });
+      document.getElementById("folioCopyTextBtn")?.addEventListener("click", async () => {
+        try { await navigator.clipboard.writeText(displayText); showToast("Copied to clipboard.", "success"); } catch {}
+      });
+      document.getElementById("folioTextExportPdfBtn")?.addEventListener("click", async () => {
+        setStatus(`Converting ${f.name} to PDF locally...`);
+        const pdfBytes = await convertOfficeFileToPdf(f);
+        triggerDownload(pdfBytes, f.name.replace(/\.[^.]+$/, "") + ".pdf");
+        setStatus(`Exported PDF (${fmtSize(pdfBytes.length)}).`);
+      });
+    };
+    paintText();
   }
 }
 
