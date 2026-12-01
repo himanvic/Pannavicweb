@@ -498,15 +498,19 @@ function openHub() {
   scrollToViewStart();
 }
 
-function openTool(toolKey) {
+function openTool(toolKey, options = {}) {
+  const preserveFiles = Boolean(options && options.preserveFiles);
+  const keptFiles = preserveFiles ? [...state.files] : [];
   if (
-    toolKey !== state.tool ||
-    state.files.length > 0 ||
-    state.orgPages.length > 0
+    !preserveFiles &&
+    (toolKey !== state.tool ||
+      state.files.length > 0 ||
+      state.orgPages.length > 0)
   ) {
     resetWorkspaceSession();
   }
   state.tool = toolKey;
+  if (preserveFiles) state.files = keptFiles;
   state.cancelRequested = true;
   state.readerPage = 1;
   state.readerZoom = 1.0;
@@ -520,8 +524,23 @@ function openTool(toolKey) {
     studioView.classList.add("view-animate");
   }
   syncNavPills("studio");
+  syncReaderImmersive();
   renderCurrentTool();
   scrollToViewStart();
+}
+
+async function openToolWithCurrentFile(targetTool) {
+  const currentFile = state.files[0];
+  if (!currentFile) return;
+  if (targetTool === "organize") {
+    const fileObj = new File([currentFile.bytes], currentFile.name, {
+      type: currentFile.type || "application/pdf",
+    });
+    openTool("organize");
+    await handleIncomingFiles([fileObj]);
+    return;
+  }
+  openTool(targetTool, { preserveFiles: true });
 }
 
 document.getElementById("goHomeBtn")?.addEventListener("click", openHub);
@@ -585,6 +604,12 @@ window.addEventListener("keydown", (e) => {
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
         e.preventDefault();
         document.getElementById("undoInkBtn")?.click();
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f") {
+        e.preventDefault();
+        document.getElementById("rdFindToggle")?.click();
+      } else if (e.key === "?") {
+        e.preventDefault();
+        showToast("Shortcuts: ←/→ Page · +/- Zoom · Ctrl+F Find · Ctrl+Z Undo · Ctrl+K Switch Tool", "info");
       }
     }
   }
@@ -3950,10 +3975,20 @@ async function renderReader() {
               <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>
             </button>
             <div class="folio-more-menu" id="folioMoreMenu" role="menu" hidden>
-              <button class="folio-more-item" id="rdFindToggle" type="button" role="menuitem">Find in PDF</button>
+              <button class="folio-more-item" id="rdFindToggle" type="button" role="menuitem">Find in PDF (Ctrl+F)</button>
               <button class="folio-more-item" id="rdRotateBtn" type="button" role="menuitem">Rotate 90&deg; (${state.readerRotate}&deg;)</button>
               <button class="folio-more-item" id="folioExportPngBtn" type="button" role="menuitem">Save Page ${state.readerPage} as PNG</button>
               <button class="folio-more-item" id="folioOcrBtn" type="button" role="menuitem">Make Searchable PDF (OCR)</button>
+              <button class="folio-more-item" id="folioForensicSaveBtn" type="button" role="menuitem">Forensic Clean Save (Purge Metadata)</button>
+              <div class="folio-more-sep" aria-hidden="true"></div>
+              <div class="folio-more-cap">OPEN CURRENT FILE IN</div>
+              <button class="folio-more-item" data-handoff="compress" type="button" role="menuitem">Target-KB Compress &rarr;</button>
+              <button class="folio-more-item" data-handoff="redact" type="button" role="menuitem">True Pixel Redaction &rarr;</button>
+              <button class="folio-more-item" data-handoff="integrity" type="button" role="menuitem">AES-256 Lock &amp; SHA-256 &rarr;</button>
+              <button class="folio-more-item" data-handoff="printsaver" type="button" role="menuitem">Print-Saver Filter &rarr;</button>
+              <button class="folio-more-item" data-handoff="organize" type="button" role="menuitem">Merge / Split / Reorder &rarr;</button>
+              <div class="folio-more-sep" aria-hidden="true"></div>
+              <button class="folio-more-item" id="folioShortcutsBtn" type="button" role="menuitem">Keyboard Shortcuts (?)</button>
             </div>
           </div>
           <button class="folio-save-btn" id="saveAnnotatedPdfBtn" type="button">Save</button>
@@ -4055,6 +4090,16 @@ async function renderReader() {
     document.getElementById("folioOcrBtn")?.addEventListener("click", () => {
       if (moreMenu) moreMenu.hidden = true;
       document.getElementById("makeSearchablePdfBtn")?.click();
+    });
+    document.getElementById("folioShortcutsBtn")?.addEventListener("click", () => {
+      if (moreMenu) moreMenu.hidden = true;
+      showToast("Shortcuts: ←/→ Page · +/- Zoom · Ctrl+F Find · Ctrl+Z Undo · Ctrl+K Switch Tool", "info");
+    });
+    workspaceStage.querySelectorAll("[data-handoff]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        if (moreMenu) moreMenu.hidden = true;
+        openToolWithCurrentFile(btn.dataset.handoff);
+      });
     });
 
     const vpEl = document.getElementById("rdViewport");
@@ -4579,75 +4624,87 @@ async function renderReader() {
           setStatus(`Searchable PDF failed: ${err?.message || "OCR error"}`);
         }
       });
-    document
-      .getElementById("saveAnnotatedPdfBtn")
-      ?.addEventListener("click", async () => {
-        setStatus("Saving marked PDF offline...");
-        await ensurePdfLib();
-        const outDoc = await PDFDocument.create();
-        for (let p = 1; p <= pdfDoc.numPages; p++) {
-          const pageObj = await pdfDoc.getPage(p);
-          const vpExp = pageObj.getViewport({
-            scale: state.lowRam ? 1.2 : 1.5,
+    const exportAnnotatedPdf = async (forensicClean = false) => {
+      setStatus(forensicClean ? "Running Forensic Clean Save (flattening + metadata & history purge)..." : "Saving marked PDF offline...");
+      await ensurePdfLib();
+      const outDoc = await PDFDocument.create();
+      for (let p = 1; p <= pdfDoc.numPages; p++) {
+        const pageObj = await pdfDoc.getPage(p);
+        const vpExp = pageObj.getViewport({ scale: state.lowRam ? 1.2 : 1.5 });
+        const pc = document.createElement("canvas");
+        pc.width = vpExp.width;
+        pc.height = vpExp.height;
+        const pctx = pc.getContext("2d");
+        await pageObj.render({ canvasContext: pctx, viewport: vpExp }).promise;
+        for (const s of state.readerStrokes[p] || []) {
+          if (s.pts.length < 2) continue;
+          pctx.save();
+          pctx.lineCap = "round";
+          pctx.lineJoin = "round";
+          pctx.strokeStyle = s.color || (s.mode === "hilite" ? "rgba(250, 204, 21, 0.42)" : "#0A66FF");
+          pctx.lineWidth = (s.width || (s.mode === "hilite" ? 18 : 3)) * (vpExp.scale / renderScale);
+          pctx.beginPath();
+          s.pts.forEach((pt, idx) => {
+            if (idx === 0) pctx.moveTo(pt.x * pc.width, pt.y * pc.height);
+            else pctx.lineTo(pt.x * pc.width, pt.y * pc.height);
           });
-          const pc = document.createElement("canvas");
-          pc.width = vpExp.width;
-          pc.height = vpExp.height;
-          const pctx = pc.getContext("2d");
-          await pageObj.render({ canvasContext: pctx, viewport: vpExp })
-            .promise;
-          for (const s of state.readerStrokes[p] || []) {
-            if (s.pts.length < 2) continue;
-            pctx.save();
-            pctx.lineCap = "round";
-            pctx.lineJoin = "round";
-            pctx.strokeStyle =
-              s.color || (s.mode === "hilite" ? "rgba(250, 204, 21, 0.42)" : "#0A66FF");
-            pctx.lineWidth =
-              (s.width || (s.mode === "hilite" ? 18 : 3)) * (vpExp.scale / renderScale);
-            pctx.beginPath();
-            s.pts.forEach((pt, idx) => {
-              if (idx === 0) pctx.moveTo(pt.x * pc.width, pt.y * pc.height);
-              else pctx.lineTo(pt.x * pc.width, pt.y * pc.height);
-            });
-            pctx.stroke();
-            pctx.restore();
-          }
-          for (const t of state.readerTexts[p] || []) {
-            pctx.save();
-            const fontPx = Math.max(12, Math.round((t.size || 15) * (vpExp.scale / renderScale)));
-            pctx.font = `600 ${fontPx}px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`;
-            pctx.fillStyle = t.color || "#0A66FF";
-            pctx.textBaseline = "top";
-            pctx.fillText(t.text, t.x * pc.width, t.y * pc.height);
-            pctx.restore();
-          }
-          for (const sg of state.readerSigs[p] || []) {
-            if (!sg.img) continue;
-            const sw = Math.max(40, pc.width * (sg.w || 0.22));
-            const sh = sw * (sg.img.naturalHeight / Math.max(1, sg.img.naturalWidth));
-            pctx.drawImage(sg.img, sg.x * pc.width - sw / 2, sg.y * pc.height - sh / 2, sw, sh);
-          }
-          const jpg = await canvasToBlobBytes(pc, "image/jpeg", 0.9);
-          freeCanvas(pc);
-          const emb = await outDoc.embedJpg(jpg);
-          const baseVp = pageObj.getViewport({ scale: 1 });
-          const np = outDoc.addPage([baseVp.width, baseVp.height]);
-          np.drawImage(emb, {
-            x: 0,
-            y: 0,
-            width: np.getWidth(),
-            height: np.getHeight(),
-          });
-          await yieldUi();
+          pctx.stroke();
+          pctx.restore();
         }
-      const saved = await outDoc.save();
-        triggerDownload(
-          saved,
-          f.name.replace(/\.pdf$/i, "") + "_annotated.pdf",
-        );
-        setStatus("Downloaded annotated PDF.");
-      });
+        for (const t of state.readerTexts[p] || []) {
+          pctx.save();
+          const fontPx = Math.max(12, Math.round((t.size || 15) * (vpExp.scale / renderScale)));
+          pctx.font = `600 ${fontPx}px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`;
+          pctx.fillStyle = t.color || "#0A66FF";
+          pctx.textBaseline = "top";
+          pctx.fillText(t.text, t.x * pc.width, t.y * pc.height);
+          pctx.restore();
+        }
+        for (const sg of state.readerSigs[p] || []) {
+          if (!sg.img) continue;
+          const sw = Math.max(40, pc.width * (sg.w || 0.22));
+          const sh = sw * (sg.img.naturalHeight / Math.max(1, sg.img.naturalWidth));
+          pctx.drawImage(sg.img, sg.x * pc.width - sw / 2, sg.y * pc.height - sh / 2, sw, sh);
+        }
+        const jpg = await canvasToBlobBytes(pc, "image/jpeg", 0.9);
+        freeCanvas(pc);
+        const emb = await outDoc.embedJpg(jpg);
+        const baseVp = pageObj.getViewport({ scale: 1 });
+        const np = outDoc.addPage([baseVp.width, baseVp.height]);
+        np.drawImage(emb, { x: 0, y: 0, width: np.getWidth(), height: np.getHeight() });
+        await yieldUi();
+      }
+      if (forensicClean) {
+        outDoc.setTitle("");
+        outDoc.setAuthor("");
+        outDoc.setSubject("");
+        outDoc.setKeywords([]);
+        outDoc.setCreator("");
+        outDoc.setProducer("");
+      }
+      let saved = await outDoc.save();
+      if (forensicClean) {
+        try {
+          const qpdf = await createQpdfEngine();
+          if (qpdf && typeof qpdf.run === "function") {
+            qpdf.FS.writeFile("/in.pdf", saved);
+            qpdf.run(["/in.pdf", "--linearize", "/out.pdf"]);
+            saved = qpdf.FS.readFile("/out.pdf");
+            try { qpdf.FS.unlink("/in.pdf"); qpdf.FS.unlink("/out.pdf"); } catch {}
+          }
+        } catch {}
+      }
+      triggerDownload(
+        saved,
+        f.name.replace(/\.pdf$/i, "") + (forensicClean ? "_clean.pdf" : "_annotated.pdf"),
+      );
+      setStatus(forensicClean ? "Downloaded Forensic Clean PDF (metadata & history purged)." : "Downloaded annotated PDF.");
+    };
+    document.getElementById("saveAnnotatedPdfBtn")?.addEventListener("click", () => exportAnnotatedPdf(false));
+    document.getElementById("folioForensicSaveBtn")?.addEventListener("click", () => {
+      if (moreMenu) moreMenu.hidden = true;
+      exportAnnotatedPdf(true);
+    });
     return;
   }
 
