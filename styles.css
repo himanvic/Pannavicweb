@@ -1529,6 +1529,24 @@ select:focus-visible,
   min-height: 0;
 }
 
+.reader-canvas-wrap {
+  position: relative;
+}
+
+.reader-text-float {
+  position: absolute;
+  z-index: 6;
+  min-width: 170px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  border: 2px solid var(--primary);
+  background: rgba(255, 255, 255, 0.96);
+  font-size: 13.5px;
+  font-weight: 600;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.16);
+  outline: none;
+}
+
 .tool-file-summary .stat-row {
   gap: 10px;
 }
