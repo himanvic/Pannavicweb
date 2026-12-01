@@ -3900,3 +3900,240 @@ body.reader-immersive .reader-canvas-wrap canvas {
 [data-theme="dark"] .cmd-item:hover {
   color: #d8e2ff;
 }
+
+/* ============================================================
+   STITCH FOLIO INSPECTOR RAIL, PRESET GRID & FORM CONTROLS
+   ============================================================ */
+.inspector-card {
+  padding: 18px;
+  border-radius: 16px;
+  background: var(--surface-solid);
+  border: 1px solid var(--border);
+}
+[data-theme="dark"] .inspector-card {
+  background: var(--surface);
+  border-color: var(--border);
+}
+.inspector-head {
+  padding-bottom: 12px;
+  margin-bottom: 14px;
+  border-bottom: 1px solid var(--border);
+}
+.inspector-head h3 {
+  font-size: 15px;
+  letter-spacing: -0.01em;
+}
+.inspector-pill {
+  border-radius: 999px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  padding: 3px 9px;
+}
+.grouped-panel {
+  padding: 14px;
+  border-radius: 12px;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+}
+[data-theme="dark"] .grouped-panel {
+  background: #0c101a;
+  border-color: var(--border);
+}
+.section-cap {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+  margin-bottom: 6px;
+  display: block;
+}
+.preset-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.preset-chip {
+  border-radius: 10px;
+  padding: 8px 10px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  border: 1px solid var(--border);
+  background: var(--surface-solid);
+  color: var(--text);
+  text-align: center;
+  justify-content: center;
+}
+[data-theme="dark"] .preset-chip {
+  background: var(--surface);
+}
+.preset-chip:hover {
+  border-color: var(--folio-accent);
+}
+.preset-chip.active {
+  background: var(--btn-bg);
+  color: #ffffff;
+  border-color: var(--btn-bg);
+}
+.inspector-card input[type="number"],
+.inspector-card input[type="text"],
+.inspector-card input[type="password"],
+.inspector-card input[type="search"],
+.inspector-card select,
+.pw-modal-card input {
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface-solid);
+  color: var(--text);
+  padding: 9px 12px;
+  font-size: 13.5px;
+}
+[data-theme="dark"] .inspector-card input[type="number"],
+[data-theme="dark"] .inspector-card input[type="text"],
+[data-theme="dark"] .inspector-card input[type="password"],
+[data-theme="dark"] .inspector-card input[type="search"],
+[data-theme="dark"] .inspector-card select,
+[data-theme="dark"] .pw-modal-card input {
+  background: #121724;
+  border-color: var(--border);
+}
+.inspector-card .btn-primary,
+.inspector-card .btn-secondary,
+.pw-modal-card .btn-primary,
+.pw-modal-card .btn-secondary {
+  border-radius: 10px;
+  padding: 10px 16px;
+  font-size: 13.5px;
+  font-weight: 700;
+}
+.stat-row {
+  font-size: 12.5px;
+  padding: 5px 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+}
+.stat-row:last-child {
+  border-bottom: none;
+}
+.status-msg {
+  font-size: 12px;
+  margin-top: 10px;
+}
+
+.folio-office-shell.is-presenting {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: #070a11;
+}
+.folio-office-shell.is-presenting .folio-topbar,
+.folio-office-shell.is-presenting .folio-slide-strip {
+  display: none;
+}
+.folio-office-shell.is-presenting .folio-pptx-stage {
+  min-height: 100vh;
+  padding: 24px 24px 76px;
+}
+.folio-office-shell.is-presenting .pptx-slide-surface {
+  cursor: pointer;
+}
+.folio-presenter-hud {
+  position: fixed;
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
+  z-index: 70;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--surface-solid) 92%, transparent);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid var(--border);
+  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.35);
+}
+
+/* ============================================================
+   STITCH FOLIO HEADER & FOOTER POLISH
+   ============================================================ */
+.top-nav {
+  background: color-mix(in srgb, var(--surface-alt) 90%, var(--surface-solid));
+  border-bottom: 1px solid var(--border);
+}
+[data-theme="dark"] .top-nav {
+  background: color-mix(in srgb, #0c101a 92%, transparent);
+}
+.top-nav .brand-logo {
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+}
+.top-nav .brand-text strong {
+  font-size: 14px;
+  letter-spacing: -0.01em;
+}
+.top-nav .brand-text small {
+  font-size: 11px;
+}
+.cmd-trigger,
+.offline-badge,
+.theme-trigger {
+  height: 32px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: var(--surface-solid);
+}
+[data-theme="dark"] .cmd-trigger,
+[data-theme="dark"] .offline-badge,
+[data-theme="dark"] .theme-trigger {
+  background: #121724;
+}
+
+.site-footer {
+  padding: 44px 0 calc(26px + var(--safe-bottom));
+  background: var(--surface-alt);
+  border-top: 1px solid var(--border);
+}
+[data-theme="dark"] .site-footer {
+  background: #0c101a;
+  border-top-color: var(--border);
+}
+.footer-col a:hover,
+.footer-link-btn:hover {
+  color: var(--primary);
+}
+.footer-bottom {
+  margin-top: 30px;
+  padding-top: 18px;
+  border-top: 1px solid var(--border);
+}
+
+.public-info-page {
+  max-width: 860px;
+  padding: 32px 20px 64px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.public-info-page h1 {
+  margin: 0;
+  letter-spacing: -0.025em;
+}
+.public-info-page .stat-card {
+  padding: 20px 24px;
+}
+.public-info-page .stat-card h2 {
+  margin: 0 0 10px;
+  font-size: 16px;
+}
+.public-info-page .stat-card a {
+  color: var(--primary);
+  text-decoration: underline;
+}
+.folio-topbar a {
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+}
