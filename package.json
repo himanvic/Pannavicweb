@@ -1,0 +1,13 @@
+{
+  "name": "pannavic-web",
+  "private": true,
+  "scripts": {
+    "test": "npm run test:assets && npm run test:e2e",
+    "test:assets": "node --test tests/asset-audit.test.mjs",
+    "test:e2e": "playwright test"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.10.2",
+    "@playwright/test": "^1.55.0"
+  }
+}

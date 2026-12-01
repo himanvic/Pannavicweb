@@ -1,8 +1,15 @@
-const CACHE_NAME = "pannavicweb-offline-v46";
+const CACHE_NAME = "pannavicweb-offline-v47";
 const PRECACHE_ASSETS = [
   "./",
   "./styles.css",
   "./app.js",
+  "./image-worker.js",
+  "./security.html",
+  "./compatibility.html",
+  "./THIRD_PARTY_NOTICES.md",
+  "./vendor/pdf-lib.LICENSE",
+  "./vendor/qpdf/LICENSE",
+  "./vendor/qpdf/THIRD_PARTY_NOTICES.md",
   "./favicon.svg",
   "./manifest.webmanifest",
   "./vendor/pdf-lib.min.js",

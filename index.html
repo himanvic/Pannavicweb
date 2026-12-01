@@ -263,7 +263,7 @@
         </div>
       </div>
       <div class="studio-bar-right">
-        <label class="ram-switch-wrap" for="lowRamToggle" title="Reduces memory load on older or 4 GB RAM laptops">
+        <label class="ram-switch-wrap" for="lowRamToggle" title="Reduces memory and rendering load on mobile, tablet, or lower-memory devices">
           <span class="ram-label">Low-RAM Mode</span>
           <input class="ios-switch" id="lowRamToggle" type="checkbox" />
         </label>
@@ -316,7 +316,7 @@
   </section>
 
   <!-- Floating Scroll Up / Down Helper Pill -->
-  <button class="float-scroll-btn" id="floatScrollBtn" type="button" title="Scroll Up / Down" aria-label="Scroll Up or Down">
+  <button class="float-scroll-btn" id="floatScrollBtn" type="button" title="Scroll to Top" aria-label="Scroll to Top">
     &uarr; Top
   </button>
 
@@ -358,6 +358,8 @@
         <button class="footer-link-btn" data-tool="apple" type="button">Apple Quick Convert</button>
         <a href="https://pannavic.pages.dev" target="_blank" rel="noopener">Android App (Private Vault)</a>
         <a href="https://pannavic.pages.dev#legal" target="_blank" rel="noopener">Privacy &amp; Legal Charter</a>
+        <a href="/security">Security architecture</a>
+        <a href="/compatibility">Compatibility</a>
       </div>
     </div>
 
@@ -379,6 +381,7 @@
       <h3 id="pwModalTitle">Password-Protected PDF</h3>
       <p id="pwModalFile" class="pw-modal-sub"></p>
       <div class="pw-input-row">
+        <label class="sr-only" for="pwModalInput">PDF password</label>
         <input id="pwModalInput" type="password" placeholder="Enter PDF password..." autocomplete="current-password" />
         <button class="chip-btn" id="pwModalToggle" type="button">Show</button>
       </div>
@@ -395,6 +398,7 @@
       <h3 id="saveRenameTitle">Save &amp; Rename File</h3>
       <p id="saveRenameSub" class="pw-modal-sub"></p>
       <div class="pw-input-row">
+        <label class="sr-only" for="saveRenameInput">Download file name</label>
         <input id="saveRenameInput" type="text" placeholder="Enter file name..." autocomplete="off" />
       </div>
       <div class="pw-modal-actions">
