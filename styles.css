@@ -1547,6 +1547,140 @@ select:focus-visible,
   outline: none;
 }
 
+/* Reader Pro Suite: Thumbnails/Outline Drawer, Find Bar, Signature Pad, Slideshow, Sheet Filter */
+.reader-body-split {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 12px;
+  align-items: start;
+}
+.reader-body-split.has-drawer {
+  grid-template-columns: 200px 1fr;
+}
+.reader-drawer {
+  background: var(--surface-solid);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 10px;
+  max-height: 76dvh;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.reader-drawer[hidden] { display: none; }
+.reader-drawer-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  background: var(--surface-alt);
+  padding: 3px;
+  border-radius: 10px;
+}
+.reader-thumb-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 6px;
+  border-radius: 10px;
+  border: 1.5px solid transparent;
+  background: var(--surface-alt);
+  color: var(--text);
+  cursor: pointer;
+  font-size: 11px;
+  font-weight: 700;
+}
+.reader-thumb-btn.active {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+}
+.reader-thumb-btn img {
+  width: 100%;
+  border-radius: 6px;
+  background: #ffffff;
+}
+.reader-outline-btn {
+  width: 100%;
+  text-align: left;
+  padding: 7px 9px;
+  border-radius: 9px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.reader-outline-btn:hover {
+  background: var(--primary-soft);
+  border-color: rgba(0, 122, 255, 0.22);
+}
+.reader-find-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+}
+.reader-find-bar input {
+  flex: 1;
+  min-width: 160px;
+  padding: 6px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: var(--surface-solid);
+  color: var(--text);
+  font-size: 13px;
+}
+.sig-pad-canvas {
+  width: 100%;
+  height: 110px;
+  border-radius: 12px;
+  border: 1.5px dashed var(--border);
+  background: #ffffff;
+  cursor: crosshair;
+  touch-action: none;
+}
+.sheet-filter-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+  flex-wrap: wrap;
+}
+.sheet-search-input {
+  min-width: 220px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface-solid);
+  color: var(--text);
+  font-size: 13px;
+}
+.csv-table th.is-sortable {
+  cursor: pointer;
+  user-select: none;
+}
+.csv-table th.is-sortable:hover {
+  color: var(--primary);
+}
+#workspaceStage.is-presenting .reader-toolbar {
+  opacity: 0.92;
+}
+#workspaceStage.is-presenting .reader-viewport.laser-on {
+  cursor: crosshair;
+}
+@media (max-width: 760px) {
+  .reader-body-split.has-drawer { grid-template-columns: 1fr; }
+  .reader-drawer { max-height: 220px; flex-direction: row; overflow-x: auto; }
+  .reader-thumb-btn { min-width: 90px; }
+}
+
 .tool-file-summary .stat-row {
   gap: 10px;
 }
