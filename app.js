@@ -2998,11 +2998,11 @@ const TOOL_META = {
       "Create standard AES-256 password-protected PDFs from PDFs or photos, unlock existing password-protected PDFs, flatten hidden PDF content, remove image metadata, or verify SHA-256.",
   },
   apple: {
-    title: "Apple Quick Convert",
-    insTitle: "Local Apple Export",
+    title: "HEIC, MOV & iWork Convert",
+    insTitle: "Local Media & iWork Export",
     accept: ".heic,.heif,.mov,.m4v,.pages,.numbers,.key,.keynote,image/heic,image/heif,image/*,video/*",
     multiple: false,
-    dropTitle: "Drop a HEIC, MOV, or Apple iWork File",
+    dropTitle: "Drop a HEIC, MOV, or iWork File",
     dropSub:
       "Convert HEIC/HEIF photos and MOV/M4V frames, or extract embedded iWork PDF previews, in your browser.",
   },
@@ -3536,9 +3536,9 @@ async function renderAppleConvert() {
 
   inspectorBody.innerHTML = `
     <div class="grouped-panel tool-file-summary">
-      <span class="section-cap">APPLE EXPORT</span>
+      <span class="section-cap">MEDIA &amp; iWORK EXPORT</span>
       <div class="stat-row"><span>Opened File</span><strong title="${f ? escapeHtml(f.name) : ""}">${f ? escapeHtml(f.name) : "None"}</strong></div>
-      <div class="stat-row"><span>Type</span><strong>${isHeic ? "HEIC/HEIF Photo" : isVideo ? "MOV/M4V Video" : isIwork ? "Apple iWork document" : "Not selected"}</strong></div>
+      <div class="stat-row"><span>Type</span><strong>${isHeic ? "HEIC/HEIF Photo" : isVideo ? "MOV/M4V Video" : isIwork ? "iWork document" : "Not selected"}</strong></div>
     </div>
     <div class="grouped-panel" style="margin-top:10px;">
       <span class="section-cap">EXPORT FORMAT</span>
