@@ -422,94 +422,28 @@ window.addEventListener("keydown", (e) => {
       const cancelButton = openModal.querySelector(".btn-secondary, #pwModalCancel");
       cancelButton?.click();
     } else {
-      // ---------------- Desktop Quick Tool Switcher (Ctrl+K / Cmd+K, disabled on mobile view) ----------------
-(() => {
-  const modal = document.getElementById("cmdPaletteModal");
-  const input = document.getElementById("cmdPaletteInput");
-  const list = document.getElementById("cmdPaletteList");
-  const triggerBtn = document.getElementById("cmdPaletteBtn");
-  const closeBtn = document.getElementById("cmdPaletteClose");
-  const hintEl = document.getElementById("cmdShortcutHint");
-  if (!modal || !input || !list) return;
-
-  if (hintEl && /Mac|iPhone|iPad/i.test(navigator.platform || "")) {
-    hintEl.textContent = "⌘K";
-  }
-
-  const CMD_TOOLS = [
-    { id: "hub", title: "All Tools (Home Hub)", sub: "Browse all offline tools" },
-    ...Object.entries(TOOL_META).map(([id, m]) => ({ id, title: m.title, sub: m.dropSub || "" })),
-  ];
-
-  let activeIdx = 0;
-  let filtered = CMD_TOOLS;
-
-  function renderCmdList() {
-    const q = input.value.trim().toLowerCase();
-    filtered = q
-      ? CMD_TOOLS.filter(t => t.title.toLowerCase().includes(q) || t.sub.toLowerCase().includes(q) || t.id.includes(q))
-      : CMD_TOOLS;
-    if (activeIdx >= filtered.length) activeIdx = 0;
-    list.innerHTML = filtered.map((t, i) => `
-      <button class="cmd-item ${i === activeIdx ? "active" : ""}" type="button" role="option" aria-selected="${i === activeIdx}" data-cmd-id="${t.id}">
-        <strong>${escapeHtml(t.title)}</strong>
-        <span>${escapeHtml(t.id === "hub" ? "Home" : t.id)}</span>
-      </button>
-    `).join("") || `<div style="padding:12px;color:var(--muted);font-size:13px;">No matching tools found.</div>`;
-
-    list.querySelectorAll("[data-cmd-id]").forEach(btn => {
-      btn.addEventListener("click", () => selectTool(btn.dataset.cmdId));
-    });
-  }
-
-  function openCmd() {
-    if (window.innerWidth <= 768) return;
-    modal.hidden = false;
-    input.value = "";
-    activeIdx = 0;
-    renderCmdList();
-    setTimeout(() => input.focus(), 20);
-  }
-
-  function closeCmd() {
-    modal.hidden = true;
-  }
-
-  function selectTool(id) {
-    closeCmd();
-    if (id === "hub") openHub();
-    else openTool(id);
-  }
-
-  triggerBtn?.addEventListener("click", openCmd);
-  closeBtn?.addEventListener("click", closeCmd);
-  modal.addEventListener("click", e => { if (e.target === modal) closeCmd(); });
-  input.addEventListener("input", () => { activeIdx = 0; renderCmdList(); });
-  input.addEventListener("keydown", e => {
-    if (e.key === "Escape") { e.preventDefault(); closeCmd(); }
-    else if (e.key === "ArrowDown") {
-      e.preventDefault();
-      if (filtered.length) { activeIdx = (activeIdx + 1) % filtered.length; renderCmdList(); }
-    } else if (e.key === "ArrowUp") {
-      e.preventDefault();
-      if (filtered.length) { activeIdx = (activeIdx - 1 + filtered.length) % filtered.length; renderCmdList(); }
-    } else if (e.key === "Enter" && filtered[activeIdx]) {
-      e.preventDefault();
-      selectTool(filtered[activeIdx].id);
+      openHub();
     }
-  });
-
-  window.addEventListener("keydown", e => {
-    if (window.innerWidth <= 768) return;
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
-      e.preventDefault();
-      if (modal.hidden) openCmd();
-      else closeCmd();
-    }
-  });
-})();
-
-openHub();
+  }
+  if (state.tool === "reader" && studioView && !studioView.hidden && !document.querySelector(".pw-modal-backdrop:not([hidden])")) {
+    const tag = document.activeElement?.tagName;
+    if (tag !== "INPUT" && tag !== "TEXTAREA" && tag !== "SELECT" && !document.activeElement?.isContentEditable) {
+      if (e.key === "ArrowLeft" || e.key === "PageUp") {
+        const prevBtn = document.getElementById("rdPrev");
+        if (prevBtn && !prevBtn.disabled) { e.preventDefault(); prevBtn.click(); }
+      } else if (e.key === "ArrowRight" || e.key === "PageDown") {
+        const nextBtn = document.getElementById("rdNext");
+        if (nextBtn && !nextBtn.disabled) { e.preventDefault(); nextBtn.click(); }
+      } else if (e.key === "+" || e.key === "=") {
+        e.preventDefault();
+        document.getElementById("rdZoomIn")?.click();
+      } else if (e.key === "-") {
+        e.preventDefault();
+        document.getElementById("rdZoomOut")?.click();
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
+        e.preventDefault();
+        document.getElementById("undoInkBtn")?.click();
+      }
     }
   }
   if (e.key === "Tab") {
@@ -959,6 +893,8 @@ function wipeSessionMemory() {
   }
   state.redactPdfDoc = null;
   state.redactRects = {};
+  state.readerStrokes = {};
+  state.readerTexts = {};
   for (const pg of state.orgPages) {
     if (pg.thumbUrl?.startsWith("blob:")) URL.revokeObjectURL(pg.thumbUrl);
   }
@@ -3002,6 +2938,8 @@ async function handleIncomingFiles(fileList) {
   const fileRec = { name: f.name, bytes, type: f.type };
   state.files = [fileRec];
   state.redactRects = {};
+  state.readerStrokes = {};
+  state.readerTexts = {};
   state.redactPage = 1;
   state.readerPage = 1;
   state.readerTextOut = "";
@@ -3134,6 +3072,8 @@ document
       },
     ];
     state.redactRects = {};
+  state.readerStrokes = {};
+  state.readerTexts = {};
     state.redactPage = 1;
     state.readerPage = 1;
     state.readerStrokes = {};
@@ -3559,6 +3499,7 @@ async function renderReader() {
   state.readerHiliteWidth = state.readerHiliteWidth || 18;
   state.readerRotate = state.readerRotate || 0;
   state.readerStrokes = state.readerStrokes || {};
+  state.readerTexts = state.readerTexts || {};
   const pillEl = document.getElementById("inspectorPill");
   if (pillEl) pillEl.textContent = f ? fmtSize(f.bytes.length) : "Ready";
 
@@ -3694,6 +3635,15 @@ async function renderReader() {
         ctx.stroke();
         ctx.restore();
       }
+      for (const t of state.readerTexts[state.readerPage] || []) {
+        ctx.save();
+        const fontPx = Math.max(12, Math.round((t.size || 15) * dpr));
+        ctx.font = `600 ${fontPx}px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`;
+        ctx.fillStyle = t.color || "#0A66FF";
+        ctx.textBaseline = "top";
+        ctx.fillText(t.text, t.x * c.width, t.y * c.height);
+        ctx.restore();
+      }
     }
     repaintReaderCanvas();
 
@@ -3731,6 +3681,7 @@ async function renderReader() {
             <button class="chip-btn ${state.readerCursorMode === "pan" ? "active" : ""}" aria-pressed="${state.readerCursorMode === "pan"}" data-rcur="pan" type="button">Hand</button>
             <button class="chip-btn ${state.readerCursorMode === "draw" ? "active" : ""}" aria-pressed="${state.readerCursorMode === "draw"}" data-rcur="draw" type="button">Ink</button>
             <button class="chip-btn ${state.readerCursorMode === "hilite" ? "active" : ""}" aria-pressed="${state.readerCursorMode === "hilite"}" data-rcur="hilite" type="button">Highlight</button>
+            <button class="chip-btn ${state.readerCursorMode === "text" ? "active" : ""}" aria-pressed="${state.readerCursorMode === "text"}" data-rcur="text" type="button">Text</button>
             <button class="chip-btn ${state.readerCursorMode === "erase" ? "active" : ""}" aria-pressed="${state.readerCursorMode === "erase"}" data-rcur="erase" type="button">Eraser</button>
             <button class="chip-btn" id="undoInkBtn" type="button" title="Undo last stroke">Undo</button>
           </div>
@@ -3748,7 +3699,7 @@ async function renderReader() {
               .join("")}
           </div>
         </div>
-        ${(state.readerCursorMode === "draw" || state.readerCursorMode === "hilite") ? `
+        ${(state.readerCursorMode === "draw" || state.readerCursorMode === "hilite" || state.readerCursorMode === "text") ? `
           <div class="reader-style-bar" aria-label="Stroke color and thickness">
             <div class="ink-swatch-row">
               ${(state.readerCursorMode === "hilite"
@@ -3836,11 +3787,20 @@ async function renderReader() {
       renderReader();
     });
     document.getElementById("undoInkBtn")?.addEventListener("click", () => {
-      const list = state.readerStrokes[state.readerPage];
-      if (list?.length) {
-        list.pop();
+      const texts = state.readerTexts[state.readerPage];
+      const strokes = state.readerStrokes[state.readerPage];
+      if (state.readerCursorMode === "text" && texts?.length) {
+        texts.pop();
+        repaintReaderCanvas();
+        setStatus(`Undid last text note on Page ${state.readerPage}.`);
+      } else if (strokes?.length) {
+        strokes.pop();
         repaintReaderCanvas();
         setStatus(`Undid last stroke on Page ${state.readerPage}.`);
+      } else if (texts?.length) {
+        texts.pop();
+        repaintReaderCanvas();
+        setStatus(`Undid last text note on Page ${state.readerPage}.`);
       }
     });
     workspaceStage.querySelectorAll("[data-ink-swatch]").forEach((btn) => {
@@ -3867,13 +3827,22 @@ async function renderReader() {
     let activeStroke = null;
     let isErasing = false;
     const eraseAtPoint = (nx, ny) => {
+      let changed = false;
       const list = state.readerStrokes[state.readerPage];
-      if (!list?.length) return;
-      const before = list.length;
-      state.readerStrokes[state.readerPage] = list.filter(s =>
-        !s.pts.some(pt => Math.hypot(pt.x - nx, pt.y - ny) < 0.025)
-      );
-      if (state.readerStrokes[state.readerPage].length !== before) repaintReaderCanvas();
+      if (list?.length) {
+        const before = list.length;
+        state.readerStrokes[state.readerPage] = list.filter(s =>
+          !s.pts.some(pt => Math.hypot(pt.x - nx, pt.y - ny) < 0.025)
+        );
+        if (state.readerStrokes[state.readerPage].length !== before) changed = true;
+      }
+      const tList = state.readerTexts[state.readerPage];
+      if (tList?.length) {
+        const beforeT = tList.length;
+        state.readerTexts[state.readerPage] = tList.filter(t => Math.hypot(t.x - nx, t.y - ny) > 0.05);
+        if (state.readerTexts[state.readerPage].length !== beforeT) changed = true;
+      }
+      if (changed) repaintReaderCanvas();
     };
     c.addEventListener("pointerdown", (e) => {
       if (state.readerCursorMode === "pan") {
@@ -3884,6 +3853,47 @@ async function renderReader() {
           st: vpEl.scrollTop,
         };
         c.setPointerCapture(e.pointerId);
+      } else if (state.readerCursorMode === "text") {
+        const b = c.getBoundingClientRect();
+        const nx = Math.max(0.02, Math.min(0.92, (e.clientX - b.left) / b.width));
+        const ny = Math.max(0.02, Math.min(0.94, (e.clientY - b.top) / b.height));
+        const host = document.getElementById("rdCanvasHost");
+        if (!host) return;
+        host.querySelector(".reader-text-float")?.remove();
+        const inp = document.createElement("input");
+        inp.type = "text";
+        inp.className = "reader-text-float";
+        inp.placeholder = "Type note & press Enter...";
+        inp.setAttribute("aria-label", "Add PDF text annotation");
+        inp.style.left = `${nx * 100}%`;
+        inp.style.top = `${ny * 100}%`;
+        inp.style.color = state.readerInkColor;
+        host.appendChild(inp);
+        setTimeout(() => inp.focus(), 10);
+        let committed = false;
+        const commitText = (save) => {
+          if (committed) return;
+          committed = true;
+          const val = inp.value.trim();
+          inp.remove();
+          if (save && val) {
+            state.readerTexts[state.readerPage] = state.readerTexts[state.readerPage] || [];
+            state.readerTexts[state.readerPage].push({
+              x: nx,
+              y: ny,
+              text: val,
+              color: state.readerInkColor,
+              size: Math.max(13, Math.round(state.readerInkWidth * 3.5)),
+            });
+            repaintReaderCanvas();
+            setStatus(`Added text note on Page ${state.readerPage}.`);
+          }
+        };
+        inp.addEventListener("keydown", (ev) => {
+          if (ev.key === "Enter") { ev.preventDefault(); commitText(true); }
+          else if (ev.key === "Escape") { ev.preventDefault(); commitText(false); }
+        });
+        inp.addEventListener("blur", () => commitText(true));
       } else if (state.readerCursorMode === "erase") {
         isErasing = true;
         const b = c.getBoundingClientRect();
@@ -3953,6 +3963,7 @@ async function renderReader() {
     });
     document.getElementById("clearInkBtn")?.addEventListener("click", () => {
       state.readerStrokes[state.readerPage] = [];
+      state.readerTexts[state.readerPage] = [];
       repaintReaderCanvas();
       setStatus(`Cleared markings on Page ${state.readerPage}.`);
     });
@@ -4000,6 +4011,15 @@ async function renderReader() {
               else pctx.lineTo(pt.x * pc.width, pt.y * pc.height);
             });
             pctx.stroke();
+            pctx.restore();
+          }
+          for (const t of state.readerTexts[p] || []) {
+            pctx.save();
+            const fontPx = Math.max(12, Math.round((t.size || 15) * (vpExp.scale / renderScale)));
+            pctx.font = `600 ${fontPx}px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`;
+            pctx.fillStyle = t.color || "#0A66FF";
+            pctx.textBaseline = "top";
+            pctx.fillText(t.text, t.x * pc.width, t.y * pc.height);
             pctx.restore();
           }
           const jpg = await canvasToBlobBytes(pc, "image/jpeg", 0.9);
