@@ -431,14 +431,6 @@ document.querySelectorAll(".hub-card").forEach((card) => {
   });
 });
 
-const promoBanner = document.getElementById("androidPromoBanner");
-if (promoBanner && sessionStorage.getItem("pannavic_promo_dismissed") === "1") {
-  promoBanner.hidden = true;
-}
-document.getElementById("dismissPromoBtn")?.addEventListener("click", () => {
-  if (promoBanner) promoBanner.hidden = true;
-  sessionStorage.setItem("pannavic_promo_dismissed", "1");
-});
 // ---------------- Top Navigation & Hub View Switching ----------------
 const hubView = document.getElementById("hubView");
 const studioView = document.getElementById("studioView");
@@ -460,7 +452,25 @@ function syncReaderImmersive() {
   document.body.classList.toggle("reader-immersive", isImmersive);
 }
 
+let pptxAutoplayTimer = null;
+function stopPptxAutoplay() {
+  if (pptxAutoplayTimer !== null) {
+    clearInterval(pptxAutoplayTimer);
+    pptxAutoplayTimer = null;
+  }
+  state.pptxAutoplay = false;
+}
+document.addEventListener("fullscreenchange", () => {
+  if (!document.fullscreenElement && state.pptxPresenting) {
+    state.pptxPresenting = false;
+    stopPptxAutoplay();
+    if (state.tool === "reader" && state.files.length) renderReader();
+  }
+});
+
 function resetWorkspaceSession() {
+  stopPptxAutoplay();
+  state.pptxPresenting = false;
   wipeSessionMemory();
   if (primaryInput) primaryInput.value = "";
   if (actionStatus) actionStatus.textContent = "";
@@ -4785,7 +4795,7 @@ async function renderReader() {
       };
 
       workspaceStage.innerHTML = `
-        <div class="folio-office-shell">
+        <div class="folio-office-shell ${state.pptxPresenting ? "is-presenting" : ""}">
           ${buildFolioTopbar({
             fileName: f.name,
             iconSvg: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>`,
@@ -4802,6 +4812,7 @@ async function renderReader() {
                 <button class="folio-pill-btn" id="pptxZoomIn" type="button" aria-label="Zoom in">+</button>
               </div>`,
             rightHtml: `
+              <button class="folio-pill-action ${state.pptxAutoplay ? "active" : ""}" id="pptxTopAutoplayBtn" type="button" title="Autoplay slideshow">${state.pptxAutoplay ? "Pause" : "Autoplay"}</button>
               <button class="folio-pill-action" id="pptxPresentBtn" type="button">Present</button>
               <button class="folio-save-btn" id="pptxExportPdfBtn" type="button">Export PDF</button>`,
           })}
@@ -4814,7 +4825,7 @@ async function renderReader() {
                 </button>`).join("")}
             </aside>
             <div class="folio-pptx-stage" id="pptxStageArea">
-              <div class="pptx-slide-surface" style="aspect-ratio:${aspect.toFixed(4)};background:${safeCssBackground(s.bgColor, "#ffffff")};width:min(100%, ${Math.round(920 * state.readerZoom)}px);">
+              <div class="pptx-slide-surface" id="pptxSlideSurface" style="aspect-ratio:${aspect.toFixed(4)};background:${safeCssBackground(s.bgColor, "#ffffff")};width:min(100%, ${state.pptxPresenting ? "1180px" : `${Math.round(920 * state.readerZoom)}px`});">
                 ${s.elements
                   .map((el) => {
                     const posStyle = `left:${(el.x * 100).toFixed(2)}%;top:${(el.y * 100).toFixed(2)}%;width:${(el.w * 100).toFixed(2)}%;height:${(el.h * 100).toFixed(2)}%;`;
@@ -4842,9 +4853,42 @@ async function renderReader() {
                   })
                   .join("")}
               </div>
+              ${state.pptxPresenting ? `
+                <div class="folio-presenter-hud" role="toolbar" aria-label="Presentation controls">
+                  <button class="folio-pill-btn" id="pptxHudPrev" type="button" aria-label="Previous slide">&lsaquo;</button>
+                  <span class="folio-zoom-val">Slide ${s.num} / ${slides.length}</span>
+                  <button class="folio-pill-btn" id="pptxHudNext" type="button" aria-label="Next slide">&rsaquo;</button>
+                  <button class="folio-pill-action ${state.pptxAutoplay ? "active" : ""}" id="pptxHudAutoplay" type="button">${state.pptxAutoplay ? "Pause" : "Autoplay"}</button>
+                  <select class="folio-tone-select" id="pptxHudInterval" aria-label="Autoplay interval">
+                    ${[3, 5, 10, 15].map((sec) => `<option value="${sec}" ${(state.pptxIntervalSec || 5) === sec ? "selected" : ""}>${sec}s</option>`).join("")}
+                  </select>
+                  <button class="folio-pill-action" id="pptxHudExit" type="button">Exit</button>
+                </div>` : ""}
             </div>
           </div>
         </div>`;
+
+      const startAutoplayTimer = () => {
+        if (pptxAutoplayTimer !== null) clearInterval(pptxAutoplayTimer);
+        const sec = Math.max(2, Number(state.pptxIntervalSec || 5));
+        pptxAutoplayTimer = setInterval(() => {
+          if (state.tool !== "reader" || !state.files.length) {
+            stopPptxAutoplay();
+            return;
+          }
+          state.readerPage = state.readerPage >= slides.length ? 1 : state.readerPage + 1;
+          renderReader();
+        }, sec * 1000);
+      };
+      const toggleAutoplay = () => {
+        if (state.pptxAutoplay) {
+          stopPptxAutoplay();
+        } else {
+          state.pptxAutoplay = true;
+          startAutoplayTimer();
+        }
+        renderReader();
+      };
 
       document.getElementById("folioBackBtn")?.addEventListener("click", openHub);
       document.getElementById("pptxStripToggle")?.addEventListener("click", () => {
@@ -4853,14 +4897,35 @@ async function renderReader() {
       });
       document.getElementById("pptxPrevBtn")?.addEventListener("click", () => { state.readerPage--; renderReader(); });
       document.getElementById("pptxNextBtn")?.addEventListener("click", () => { state.readerPage++; renderReader(); });
+      document.getElementById("pptxHudPrev")?.addEventListener("click", () => { state.readerPage = state.readerPage <= 1 ? slides.length : state.readerPage - 1; renderReader(); });
+      document.getElementById("pptxHudNext")?.addEventListener("click", () => { state.readerPage = state.readerPage >= slides.length ? 1 : state.readerPage + 1; renderReader(); });
+      document.getElementById("pptxTopAutoplayBtn")?.addEventListener("click", toggleAutoplay);
+      document.getElementById("pptxHudAutoplay")?.addEventListener("click", toggleAutoplay);
+      document.getElementById("pptxHudInterval")?.addEventListener("change", (e) => {
+        state.pptxIntervalSec = Number(e.target.value) || 5;
+        if (state.pptxAutoplay) startAutoplayTimer();
+      });
       document.getElementById("pptxZoomOut")?.addEventListener("click", () => { state.readerZoom = Math.max(0.6, Number((state.readerZoom - 0.1).toFixed(2))); renderReader(); });
       document.getElementById("pptxZoomIn")?.addEventListener("click", () => { state.readerZoom = Math.min(1.6, Number((state.readerZoom + 0.1).toFixed(2))); renderReader(); });
       document.getElementById("pptxPresentBtn")?.addEventListener("click", async () => {
+        state.pptxPresenting = true;
+        renderReader();
         try {
-          const stage = document.getElementById("pptxStageArea");
-          if (stage && !document.fullscreenElement) await stage.requestFullscreen();
+          if (workspaceStage && !document.fullscreenElement) await workspaceStage.requestFullscreen();
         } catch {}
       });
+      document.getElementById("pptxHudExit")?.addEventListener("click", async () => {
+        state.pptxPresenting = false;
+        stopPptxAutoplay();
+        if (document.fullscreenElement) { try { await document.exitFullscreen(); } catch {} }
+        renderReader();
+      });
+      if (state.pptxPresenting) {
+        document.getElementById("pptxSlideSurface")?.addEventListener("click", () => {
+          state.readerPage = state.readerPage >= slides.length ? 1 : state.readerPage + 1;
+          renderReader();
+        });
+      }
       document.getElementById("pptxExportPdfBtn")?.addEventListener("click", async () => {
         setStatus(`Converting ${f.name} slides to PDF locally...`);
         const pdfBytes = await convertOfficeFileToPdf(f);
