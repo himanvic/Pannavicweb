@@ -3073,9 +3073,9 @@ body.reader-immersive #workspaceStage {
 .folio-topbar {
   position: sticky;
   top: 0;
-  z-index: 30;
-  height: 48px;
-  padding: 0 14px;
+  z-index: 40;
+  min-height: 48px;
+  padding: 6px 14px;
   background: color-mix(in srgb, var(--surface-alt) 92%, var(--surface-solid));
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
@@ -3083,7 +3083,8 @@ body.reader-immersive #workspaceStage {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 .folio-topbar-left,
 .folio-topbar-center,
@@ -3092,15 +3093,16 @@ body.reader-immersive #workspaceStage {
   align-items: center;
   gap: 6px;
   min-width: 0;
+  flex-wrap: wrap;
 }
 .folio-topbar-left {
-  flex: 1 1 0;
+  flex: 0 1 auto;
 }
 .folio-topbar-center {
-  flex: 0 0 auto;
+  flex: 0 1 auto;
 }
 .folio-topbar-right {
-  flex: 1 1 0;
+  flex: 0 1 auto;
   justify-content: flex-end;
 }
 .folio-icon-btn {
@@ -3410,10 +3412,18 @@ body.reader-immersive .reader-canvas-wrap canvas {
   .folio-rail {
     position: fixed;
     left: 0;
-    top: 48px;
+    top: 92px;
     bottom: 0;
-    z-index: 35;
+    z-index: 28;
+    flex-direction: column;
+    max-height: none;
+    overflow-y: auto;
+    overflow-x: hidden;
     box-shadow: 12px 0 32px rgba(15, 23, 42, 0.22);
+  }
+  .folio-rail .reader-drawer-tabs {
+    flex-shrink: 0;
+    align-items: center;
   }
   .folio-dock {
     position: fixed;
@@ -3421,11 +3431,16 @@ body.reader-immersive .reader-canvas-wrap canvas {
     right: auto;
     top: auto;
     bottom: 12px;
+    z-index: 36;
     transform: translateX(-50%);
     flex-direction: row;
     flex-wrap: nowrap;
     max-width: calc(100vw - 20px);
     overflow-x: auto;
+  }
+  .folio-tool-btn,
+  .folio-color-dot {
+    flex-shrink: 0;
   }
   .folio-dock-dots {
     flex-direction: row;
