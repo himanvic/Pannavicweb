@@ -174,11 +174,6 @@ const THEME_SVGS = {
   dark: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>`,
 };
 
-function closeThemeMenu() {
-  if (themeMenu) themeMenu.hidden = true;
-  themeMenuBtn?.setAttribute("aria-expanded", "false");
-}
-
 function applyThemeChoice(choice, persist = true) {
   const mode = THEME_SVGS[choice] ? choice : "system";
   if (persist) localStorage.setItem("pannavicweb_theme", mode);
@@ -187,10 +182,10 @@ function applyThemeChoice(choice, persist = true) {
   if (resolvedDark) root.setAttribute("data-theme", "dark");
   else root.removeAttribute("data-theme");
 
-  if (activeThemeIcon) activeThemeIcon.innerHTML = THEME_SVGS[mode];
-  document.querySelectorAll("[data-theme-choice]").forEach((btn) => {
-    btn.classList.toggle("active", btn.dataset.themeChoice === mode);
-  });
+  if (activeThemeIcon) {
+    activeThemeIcon.innerHTML = resolvedDark ? THEME_SVGS.light : THEME_SVGS.dark;
+  }
+  themeMenuBtn?.setAttribute("aria-pressed", String(resolvedDark));
 }
 
 applyThemeChoice(localStorage.getItem("pannavicweb_theme") || "system", false);
@@ -200,21 +195,14 @@ systemMedia.addEventListener("change", () => {
   }
 });
 
-themeMenuBtn?.addEventListener("click", (e) => {
-  e.stopPropagation();
-  const nextOpen = themeMenu.hidden;
-  themeMenu.hidden = !nextOpen;
-  themeMenuBtn.setAttribute("aria-expanded", String(nextOpen));
-});
-document.querySelectorAll("[data-theme-choice]").forEach((btn) => {
-  btn.addEventListener("click", () => {
-    applyThemeChoice(btn.dataset.themeChoice, true);
-    closeThemeMenu();
-  });
-});
-document.addEventListener("click", (e) => {
-  if (!document.getElementById("themeDropdown")?.contains(e.target))
-    closeThemeMenu();
+themeMenuBtn?.addEventListener("click", () => {
+  const isDarkNow = root.getAttribute("data-theme") === "dark";
+  applyThemeChoice(isDarkNow ? "light" : "dark", true);
+  if (activeThemeIcon) {
+    activeThemeIcon.classList.remove("is-animating");
+    void activeThemeIcon.offsetWidth;
+    activeThemeIcon.classList.add("is-animating");
+  }
 });
 
 const offlineText = document.getElementById("offlineStatusText");

@@ -304,12 +304,12 @@ test("tool workspace fits mobile and tablet widths and follows system theme", as
   }
 
   await page.locator("#themeMenuBtn").click();
-  await page.locator('[data-theme-choice="light"]').click();
   await expect(page.locator("html")).not.toHaveAttribute("data-theme", "dark");
   await page.locator("#themeMenuBtn").click();
-  await page.locator('[data-theme-choice="system"]').click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await page.evaluate(() => localStorage.removeItem("pannavicweb_theme"));
   await page.emulateMedia({ colorScheme: "light" });
+  await page.reload();
   await expect
     .poll(() => page.evaluate(() => document.documentElement.hasAttribute("data-theme")))
     .toBe(false);
