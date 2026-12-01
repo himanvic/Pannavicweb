@@ -1547,7 +1547,95 @@ select:focus-visible,
   outline: none;
 }
 
-/* Reader Pro Suite: Thumbnails/Outline Drawer, Find Bar, Signature Pad, Slideshow, Sheet Filter */
+/* Stitch Folio Reader Shell: Slim Single-Row Bar + Floating Annotation Dock */
+.reader-toolbar.folio-bar {
+  padding: 8px 12px;
+  gap: 8px;
+  border-radius: 16px;
+}
+.reader-toolbar.folio-bar .reader-toolbar-main {
+  gap: 8px;
+}
+.folio-stage-area {
+  position: relative;
+  min-width: 0;
+}
+.folio-dock {
+  position: absolute;
+  right: 14px;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 8;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 6px;
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--surface-solid) 92%, transparent);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid var(--border);
+  box-shadow: 0 14px 34px rgba(15, 23, 42, 0.14);
+}
+.folio-dock-sep {
+  width: 22px;
+  height: 1px;
+  background: var(--border);
+  margin: 2px 0;
+}
+.folio-tool-btn {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+  transition: background 0.14s ease, color 0.14s ease, transform 0.14s ease;
+}
+.folio-tool-btn:hover {
+  background: var(--surface-alt);
+  color: var(--text);
+}
+.folio-tool-btn.active {
+  background: var(--primary);
+  color: #ffffff;
+  box-shadow: 0 4px 12px rgba(0, 122, 255, 0.32);
+}
+.folio-tool-btn.danger:hover {
+  color: var(--red);
+  background: rgba(220, 38, 38, 0.1);
+}
+.folio-tone-select {
+  padding: 5px 8px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+@media (max-width: 760px) {
+  .folio-dock {
+    position: static;
+    transform: none;
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: center;
+    margin-top: 10px;
+  }
+  .folio-dock-sep {
+    width: 1px;
+    height: 22px;
+    margin: 0 2px;
+  }
+}
 .reader-body-split {
   display: grid;
   grid-template-columns: 1fr;

@@ -3745,8 +3745,8 @@ async function renderReader() {
     );
     const fsActive = document.fullscreenElement === workspaceStage;
     const availableHeight = Math.max(
-      220,
-      window.innerHeight - (fsActive ? 185 : window.innerWidth <= 760 ? 340 : 405),
+      240,
+      window.innerHeight - (fsActive ? 115 : window.innerWidth <= 760 ? 310 : 325),
     );
     const fitWidthScale = availableWidth / baseViewport.width;
     const fitPageScale = Math.min(fitWidthScale, availableHeight / baseViewport.height);
@@ -3826,16 +3826,16 @@ async function renderReader() {
     repaintReaderCanvas();
 
     workspaceStage.innerHTML = `
-      <div class="reader-toolbar">
+      <div class="reader-toolbar folio-bar">
         <div class="reader-toolbar-main">
           <div class="reader-page-controls">
-            <button class="chip-btn" id="rdPrev" type="button" ${state.readerPage <= 1 ? "disabled" : ""} aria-label="Previous page">&larr; Prev</button>
+            <button class="chip-btn" id="rdPrev" type="button" ${state.readerPage <= 1 ? "disabled" : ""} aria-label="Previous page">&larr;</button>
             <span class="reader-page-indicator">
               <label class="sr-only" for="rdPageJump">Jump to page number</label>
               <input class="reader-page-jump" id="rdPageJump" type="number" min="1" max="${pdfDoc.numPages}" value="${state.readerPage}" />
               <span>/ ${pdfDoc.numPages}</span>
             </span>
-            <button class="chip-btn" id="rdNext" type="button" ${state.readerPage >= pdfDoc.numPages ? "disabled" : ""} aria-label="Next page">Next &rarr;</button>
+            <button class="chip-btn" id="rdNext" type="button" ${state.readerPage >= pdfDoc.numPages ? "disabled" : ""} aria-label="Next page">&rarr;</button>
           </div>
           <div class="reader-view-controls">
             <div class="reader-zoom-controls" aria-label="Page zoom controls">
@@ -3847,38 +3847,17 @@ async function renderReader() {
             <button class="chip-btn ${state.readerFindOpen ? "active" : ""}" id="rdFindToggle" type="button" title="Find text in PDF">Find</button>
             <button class="chip-btn ${state.readerFitMode === "page" ? "active" : ""}" id="rdFitBtn" type="button" title="Toggle Fit Page / Fit Width">${state.readerFitMode === "page" ? "Fit Page" : "Fit Width"}</button>
             <button class="chip-btn" id="rdRotateBtn" type="button" title="Rotate page view 90 degrees" aria-label="Rotate page view">&#8635; ${state.readerRotate}&deg;</button>
+            <label class="sr-only" for="rdToneSelect">Page tone</label>
+            <select class="folio-tone-select" id="rdToneSelect" title="Page reading tone">
+              <option value="normal" ${state.readerTone === "normal" ? "selected" : ""}>Normal</option>
+              <option value="sepia" ${state.readerTone === "sepia" ? "selected" : ""}>Sepia</option>
+              <option value="night" ${state.readerTone === "night" ? "selected" : ""}>Night</option>
+            </select>
             <button class="chip-btn" id="rdPresentBtn" type="button" title="Presentation slideshow mode">Present</button>
             <span id="readerFullscreenSlot"></span>
           </div>
           <div class="reader-tool-actions">
             <button class="btn-primary" id="saveAnnotatedPdfBtn" type="button">Save Marked PDF</button>
-            <button class="btn-secondary" id="extractPageTxtBtn" type="button">Extract Text</button>
-            <button class="btn-secondary" id="clearInkBtn" type="button">Clear</button>
-          </div>
-        </div>
-        <div class="reader-tools-row">
-          <div class="reader-tool-group reader-segmented" role="group" aria-label="Annotation tools">
-            <span class="reader-tool-label">TOOLS</span>
-            <button class="chip-btn ${state.readerCursorMode === "pan" ? "active" : ""}" aria-pressed="${state.readerCursorMode === "pan"}" data-rcur="pan" type="button">Hand</button>
-            <button class="chip-btn ${state.readerCursorMode === "draw" ? "active" : ""}" aria-pressed="${state.readerCursorMode === "draw"}" data-rcur="draw" type="button">Ink</button>
-            <button class="chip-btn ${state.readerCursorMode === "hilite" ? "active" : ""}" aria-pressed="${state.readerCursorMode === "hilite"}" data-rcur="hilite" type="button">Highlight</button>
-            <button class="chip-btn ${state.readerCursorMode === "text" ? "active" : ""}" aria-pressed="${state.readerCursorMode === "text"}" data-rcur="text" type="button">Text</button>
-            <button class="chip-btn ${state.readerCursorMode === "sign" ? "active" : ""}" aria-pressed="${state.readerCursorMode === "sign"}" data-rcur="sign" type="button">Sign</button>
-            <button class="chip-btn ${state.readerCursorMode === "erase" ? "active" : ""}" aria-pressed="${state.readerCursorMode === "erase"}" data-rcur="erase" type="button">Eraser</button>
-            <button class="chip-btn" id="undoInkBtn" type="button" title="Undo last stroke">Undo</button>
-          </div>
-          <div class="reader-tool-group reader-segmented" role="group" aria-label="Page tone">
-            <span class="reader-tool-label">TONE</span>
-            ${[
-              ["normal", "Normal"],
-              ["sepia", "Sepia"],
-              ["night", "Night"],
-            ]
-              .map(
-                ([tone, label]) => `
-              <button class="chip-btn ${state.readerTone === tone ? "active" : ""}" aria-pressed="${state.readerTone === tone}" data-rtone="${tone}" type="button">${label}</button>`,
-              )
-              .join("")}
           </div>
         </div>
         ${(state.readerCursorMode === "draw" || state.readerCursorMode === "hilite" || state.readerCursorMode === "text") ? `
@@ -3943,8 +3922,40 @@ async function renderReader() {
           </div>
           <div id="rdDrawerBody" style="display:flex;flex-direction:column;gap:8px;"></div>
         </aside>
-        <div class="reader-viewport tone-${state.readerTone} ${state.readerCursorMode === "pan" ? "mode-pan" : "mode-draw"}" id="rdViewport">
-          <div class="reader-canvas-wrap" id="rdCanvasHost" style="${state.readerRotate ? `transform:rotate(${state.readerRotate}deg);` : ""}"></div>
+        <div class="folio-stage-area">
+          <div class="reader-viewport tone-${state.readerTone} ${state.readerCursorMode === "pan" ? "mode-pan" : "mode-draw"}" id="rdViewport">
+            <div class="reader-canvas-wrap" id="rdCanvasHost" style="${state.readerRotate ? `transform:rotate(${state.readerRotate}deg);` : ""}"></div>
+          </div>
+          <aside class="folio-dock" role="toolbar" aria-label="Annotation tools">
+            <button class="folio-tool-btn ${state.readerCursorMode === "pan" ? "active" : ""}" aria-pressed="${state.readerCursorMode === "pan"}" data-rcur="pan" type="button" title="Hand / Pan" aria-label="Hand tool">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 11V6a2 2 0 0 0-4 0v4"/><path d="M14 10V4a2 2 0 0 0-4 0v6"/><path d="M10 10.5V6a2 2 0 0 0-4 0v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.9-5.9-2.5L3.3 16a2 2 0 0 1 2.8-2.8L8 15"/></svg>
+            </button>
+            <button class="folio-tool-btn ${state.readerCursorMode === "draw" ? "active" : ""}" aria-pressed="${state.readerCursorMode === "draw"}" data-rcur="draw" type="button" title="Ink Pen" aria-label="Ink pen">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 19l7-7 3 3-7 7-3-3z"/><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"/></svg>
+            </button>
+            <button class="folio-tool-btn ${state.readerCursorMode === "hilite" ? "active" : ""}" aria-pressed="${state.readerCursorMode === "hilite"}" data-rcur="hilite" type="button" title="Highlight" aria-label="Highlight">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l-6 6v3h9l3-3"/><path d="M22 12l-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4"/></svg>
+            </button>
+            <button class="folio-tool-btn ${state.readerCursorMode === "text" ? "active" : ""}" aria-pressed="${state.readerCursorMode === "text"}" data-rcur="text" type="button" title="Add Text Note" aria-label="Add text note">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 7 4 4 20 4 20 7"/><line x1="9" y1="20" x2="15" y2="20"/><line x1="12" y1="4" x2="12" y2="20"/></svg>
+            </button>
+            <button class="folio-tool-btn ${state.readerCursorMode === "sign" ? "active" : ""}" aria-pressed="${state.readerCursorMode === "sign"}" data-rcur="sign" type="button" title="Signature Stamp" aria-label="Signature stamp">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 17c4-6 6-6 7 0 1 5 3 1 5-2 1-2 2 2 4 1 1-.5 2-2 4-2"/><line x1="2" y1="21" x2="22" y2="21"/></svg>
+            </button>
+            <button class="folio-tool-btn ${state.readerCursorMode === "erase" ? "active" : ""}" aria-pressed="${state.readerCursorMode === "erase"}" data-rcur="erase" type="button" title="Eraser" aria-label="Eraser">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 20H7L3 16c-.8-.8-.8-2 0-2.8L13.4 2.8c.8-.8 2-.8 2.8 0l5 5c.8.8.8 2 0 2.8L11.8 20"/></svg>
+            </button>
+            <div class="folio-dock-sep" aria-hidden="true"></div>
+            <button class="folio-tool-btn" id="undoInkBtn" type="button" title="Undo (Ctrl+Z)" aria-label="Undo">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/></svg>
+            </button>
+            <button class="folio-tool-btn" id="extractPageTxtBtn" type="button" title="Extract Text / Offline OCR" aria-label="Extract text">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>
+            </button>
+            <button class="folio-tool-btn danger" id="clearInkBtn" type="button" title="Clear Markings" aria-label="Clear markings">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>
+            </button>
+          </aside>
         </div>
       </div>
       ${state.readerTextOut ? `<pre class="text-doc-view" style="margin-top:12px;">${escapeHtml(state.readerTextOut)}</pre>` : ""}
@@ -3962,6 +3973,11 @@ async function renderReader() {
         state.readerCursorMode = button.dataset.rcur;
         renderReader();
       });
+    });
+    document.getElementById("rdToneSelect")?.addEventListener("change", (e) => {
+      state.readerTone = e.target.value;
+      try { localStorage.setItem("pannavic_pref_tone", state.readerTone); } catch {}
+      renderReader();
     });
     workspaceStage.querySelectorAll("[data-rtone]").forEach((button) => {
       button.addEventListener("click", () => {
@@ -7210,5 +7226,22 @@ try {
   const savedKb = Number(localStorage.getItem("pannavic_pref_kb"));
   if (savedKb >= 10 && savedKb <= 15000) state.targetKb = savedKb;
 } catch {}
+
+// OS "Open With Pannavic Web" PWA File Handler
+if ("launchQueue" in window) {
+  window.launchQueue.setConsumer(async (launchParams) => {
+    if (!launchParams?.files?.length) return;
+    const files = [];
+    for (const handle of launchParams.files) {
+      try {
+        files.push(await handle.getFile());
+      } catch {}
+    }
+    if (files.length) {
+      openTool("reader");
+      await handleIncomingFiles(files);
+    }
+  });
+}
 
 openHub();

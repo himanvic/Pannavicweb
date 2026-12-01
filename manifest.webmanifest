@@ -13,5 +13,20 @@
       "type": "image/svg+xml",
       "purpose": "any maskable"
     }
+  ],
+  "file_handlers": [
+    {
+      "action": "/",
+      "accept": {
+        "application/pdf": [".pdf"],
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document": [".docx"],
+        "application/vnd.openxmlformats-officedocument.presentationml.presentation": [".pptx"],
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": [".xlsx", ".xlsm"],
+        "application/vnd.ms-excel": [".xls"],
+        "text/csv": [".csv"],
+        "text/plain": [".txt", ".md", ".json", ".log"],
+        "image/*": [".png", ".jpg", ".jpeg", ".webp"]
+      }
+    }
   ]
 }
