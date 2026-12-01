@@ -422,7 +422,94 @@ window.addEventListener("keydown", (e) => {
       const cancelButton = openModal.querySelector(".btn-secondary, #pwModalCancel");
       cancelButton?.click();
     } else {
-      openHub();
+      // ---------------- Desktop Quick Tool Switcher (Ctrl+K / Cmd+K, disabled on mobile view) ----------------
+(() => {
+  const modal = document.getElementById("cmdPaletteModal");
+  const input = document.getElementById("cmdPaletteInput");
+  const list = document.getElementById("cmdPaletteList");
+  const triggerBtn = document.getElementById("cmdPaletteBtn");
+  const closeBtn = document.getElementById("cmdPaletteClose");
+  const hintEl = document.getElementById("cmdShortcutHint");
+  if (!modal || !input || !list) return;
+
+  if (hintEl && /Mac|iPhone|iPad/i.test(navigator.platform || "")) {
+    hintEl.textContent = "⌘K";
+  }
+
+  const CMD_TOOLS = [
+    { id: "hub", title: "All Tools (Home Hub)", sub: "Browse all offline tools" },
+    ...Object.entries(TOOL_META).map(([id, m]) => ({ id, title: m.title, sub: m.dropSub || "" })),
+  ];
+
+  let activeIdx = 0;
+  let filtered = CMD_TOOLS;
+
+  function renderCmdList() {
+    const q = input.value.trim().toLowerCase();
+    filtered = q
+      ? CMD_TOOLS.filter(t => t.title.toLowerCase().includes(q) || t.sub.toLowerCase().includes(q) || t.id.includes(q))
+      : CMD_TOOLS;
+    if (activeIdx >= filtered.length) activeIdx = 0;
+    list.innerHTML = filtered.map((t, i) => `
+      <button class="cmd-item ${i === activeIdx ? "active" : ""}" type="button" role="option" aria-selected="${i === activeIdx}" data-cmd-id="${t.id}">
+        <strong>${escapeHtml(t.title)}</strong>
+        <span>${escapeHtml(t.id === "hub" ? "Home" : t.id)}</span>
+      </button>
+    `).join("") || `<div style="padding:12px;color:var(--muted);font-size:13px;">No matching tools found.</div>`;
+
+    list.querySelectorAll("[data-cmd-id]").forEach(btn => {
+      btn.addEventListener("click", () => selectTool(btn.dataset.cmdId));
+    });
+  }
+
+  function openCmd() {
+    if (window.innerWidth <= 768) return;
+    modal.hidden = false;
+    input.value = "";
+    activeIdx = 0;
+    renderCmdList();
+    setTimeout(() => input.focus(), 20);
+  }
+
+  function closeCmd() {
+    modal.hidden = true;
+  }
+
+  function selectTool(id) {
+    closeCmd();
+    if (id === "hub") openHub();
+    else openTool(id);
+  }
+
+  triggerBtn?.addEventListener("click", openCmd);
+  closeBtn?.addEventListener("click", closeCmd);
+  modal.addEventListener("click", e => { if (e.target === modal) closeCmd(); });
+  input.addEventListener("input", () => { activeIdx = 0; renderCmdList(); });
+  input.addEventListener("keydown", e => {
+    if (e.key === "Escape") { e.preventDefault(); closeCmd(); }
+    else if (e.key === "ArrowDown") {
+      e.preventDefault();
+      if (filtered.length) { activeIdx = (activeIdx + 1) % filtered.length; renderCmdList(); }
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      if (filtered.length) { activeIdx = (activeIdx - 1 + filtered.length) % filtered.length; renderCmdList(); }
+    } else if (e.key === "Enter" && filtered[activeIdx]) {
+      e.preventDefault();
+      selectTool(filtered[activeIdx].id);
+    }
+  });
+
+  window.addEventListener("keydown", e => {
+    if (window.innerWidth <= 768) return;
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+      e.preventDefault();
+      if (modal.hidden) openCmd();
+      else closeCmd();
+    }
+  });
+})();
+
+openHub();
     }
   }
   if (e.key === "Tab") {
@@ -520,6 +607,22 @@ const primaryDropZone = document.getElementById("primaryDropZone");
 const dropTitle = document.getElementById("dropTitle");
 const dropSubtitle = document.getElementById("dropSubtitle");
 
+const toastStack = document.getElementById("toastStack");
+function showToast(msg, tone = "info") {
+  if (!toastStack || !msg) return;
+  const item = document.createElement("div");
+  item.className = `toast-item${tone === "success" ? " is-success" : tone === "error" ? " is-error" : ""}`;
+  item.textContent = msg;
+  toastStack.appendChild(item);
+  while (toastStack.children.length > 3) {
+    toastStack.firstElementChild?.remove();
+  }
+  setTimeout(() => {
+    item.classList.add("is-leaving");
+    setTimeout(() => item.remove(), 220);
+  }, 3000);
+}
+
 function setStatus(msg) {
   if (actionStatus) actionStatus.textContent = msg;
   const isBusy =
@@ -529,6 +632,11 @@ function setStatus(msg) {
   if (workProgress) workProgress.hidden = !isBusy;
   if (workProgressLabel && isBusy) workProgressLabel.textContent = msg;
   if (studioView) studioView.setAttribute("aria-busy", String(isBusy));
+  if (!isBusy && /^(Saved|Exported|Encrypted|Unlocked|All files cleared|Copied|Loaded \d+ total|Download cancelled)/i.test(msg)) {
+    showToast(msg, "success");
+  } else if (!isBusy && /^(Blocked|Unable|Password required|Invalid)/i.test(msg)) {
+    showToast(msg, "error");
+  }
 }
 
 function escapeHtml(s) {
@@ -3168,6 +3276,25 @@ async function renderCurrentTool() {
   revokeTransientUrls();
   const meta = TOOL_META[state.tool];
   toolHeading.textContent = meta.title;
+  const fmtBadge = document.getElementById("loadedFormatBadge");
+  if (fmtBadge) {
+    const activeName = state.files[0]?.name || state.orgPages[0]?.label || "";
+    const ext = activeName.toLowerCase().match(/\.([a-z0-9]+)(?:\s|$)/)?.[1] || "";
+    if (!activeName || !ext) {
+      fmtBadge.hidden = true;
+    } else {
+      fmtBadge.hidden = false;
+      fmtBadge.textContent = ext.toUpperCase();
+      fmtBadge.className = "format-badge " + (
+        ext === "pdf" ? "fmt-pdf"
+        : /^(xlsx|xlsm|xls|csv)$/.test(ext) ? "fmt-xlsx"
+        : /^docx?$/.test(ext) ? "fmt-docx"
+        : /^pptx?$/.test(ext) ? "fmt-pptx"
+        : /^(png|jpe?g|webp|gif|bmp|heic|heif)$/.test(ext) ? "fmt-img"
+        : ""
+      );
+    }
+  }
   inspectorTitle.textContent = meta.insTitle;
   dropTitle.textContent = meta.dropTitle;
   dropSubtitle.textContent = meta.dropSub;
@@ -3422,6 +3549,11 @@ async function renderReader() {
     f && !isPdf && !isIwork && !isDocx && !isPptx && !isXlsx && !isLegacyXls && !isImg;
 
   state.readerCursorMode = state.readerCursorMode || "pan";
+  state.readerInkColor = state.readerInkColor || "#0A66FF";
+  state.readerInkWidth = state.readerInkWidth || 3;
+  state.readerHiliteColor = state.readerHiliteColor || "rgba(250, 204, 21, 0.42)";
+  state.readerHiliteWidth = state.readerHiliteWidth || 18;
+  state.readerRotate = state.readerRotate || 0;
   state.readerStrokes = state.readerStrokes || {};
   const pillEl = document.getElementById("inspectorPill");
   if (pillEl) pillEl.textContent = f ? fmtSize(f.bytes.length) : "Ready";
@@ -3539,9 +3671,8 @@ async function renderReader() {
         ctx.save();
         ctx.lineCap = "round";
         ctx.lineJoin = "round";
-        ctx.strokeStyle =
-          s.mode === "hilite" ? "rgba(250, 204, 21, 0.42)" : "#0A66FF";
-        ctx.lineWidth = (s.mode === "hilite" ? 18 : 3) * dpr;
+        ctx.strokeStyle = s.color || (s.mode === "hilite" ? "rgba(250, 204, 21, 0.42)" : "#0A66FF");
+        ctx.lineWidth = (s.width || (s.mode === "hilite" ? 18 : 3)) * dpr;
         ctx.beginPath();
         s.pts.forEach((pt, idx) => {
           const px = pt.x * c.width,
@@ -3560,7 +3691,11 @@ async function renderReader() {
         <div class="reader-toolbar-main">
           <div class="reader-page-controls">
             <button class="chip-btn" id="rdPrev" type="button" ${state.readerPage <= 1 ? "disabled" : ""}>&larr; Prev</button>
-            <span class="reader-page-indicator">Page ${state.readerPage} <span>of ${pdfDoc.numPages}</span></span>
+            <span class="reader-page-indicator">
+              <label class="sr-only" for="rdPageJump">Jump to page number</label>
+              <input class="reader-page-jump" id="rdPageJump" type="number" min="1" max="${pdfDoc.numPages}" value="${state.readerPage}" />
+              <span>of ${pdfDoc.numPages}</span>
+            </span>
             <button class="chip-btn" id="rdNext" type="button" ${state.readerPage >= pdfDoc.numPages ? "disabled" : ""}>Next &rarr;</button>
           </div>
           <div class="reader-view-controls">
@@ -3569,6 +3704,7 @@ async function renderReader() {
               <span id="rdZoomValue">${Math.round(state.readerZoom * 100)}%</span>
               <button class="chip-btn" id="rdZoomIn" type="button" aria-label="Zoom in">+</button>
             </div>
+            <button class="chip-btn" id="rdRotateBtn" type="button" title="Rotate page view 90 degrees" aria-label="Rotate page view">&#8635; ${state.readerRotate}&deg;</button>
             <span id="readerFullscreenSlot"></span>
           </div>
         </div>
@@ -3578,6 +3714,8 @@ async function renderReader() {
             <button class="chip-btn ${state.readerCursorMode === "pan" ? "active" : ""}" aria-pressed="${state.readerCursorMode === "pan"}" data-rcur="pan" type="button">Hand</button>
             <button class="chip-btn ${state.readerCursorMode === "draw" ? "active" : ""}" aria-pressed="${state.readerCursorMode === "draw"}" data-rcur="draw" type="button">Ink</button>
             <button class="chip-btn ${state.readerCursorMode === "hilite" ? "active" : ""}" aria-pressed="${state.readerCursorMode === "hilite"}" data-rcur="hilite" type="button">Highlight</button>
+            <button class="chip-btn ${state.readerCursorMode === "erase" ? "active" : ""}" aria-pressed="${state.readerCursorMode === "erase"}" data-rcur="erase" type="button">Eraser</button>
+            <button class="chip-btn" id="undoInkBtn" type="button" title="Undo last stroke">Undo</button>
           </div>
           <div class="reader-tool-group" role="group" aria-label="Page tone">
             <span class="reader-tool-label">TONE</span>
@@ -3598,9 +3736,45 @@ async function renderReader() {
             <button class="btn-secondary" id="clearInkBtn" type="button">Clear Markings</button>
           </div>
         </div>
+        ${(state.readerCursorMode === "draw" || state.readerCursorMode === "hilite") ? `
+          <div class="reader-style-bar" aria-label="Stroke color and thickness">
+            <div class="ink-swatch-row">
+              ${(state.readerCursorMode === "hilite"
+                ? [
+                    ["rgba(250, 204, 21, 0.42)", "#facc15", "Yellow highlight"],
+                    ["rgba(74, 222, 128, 0.38)", "#4ade80", "Green highlight"],
+                    ["rgba(56, 189, 248, 0.38)", "#38bdf8", "Blue highlight"],
+                    ["rgba(244, 114, 182, 0.38)", "#f472b6", "Pink highlight"],
+                    ["rgba(251, 146, 60, 0.38)", "#fb923c", "Orange highlight"],
+                  ]
+                : [
+                    ["#0A66FF", "#0A66FF", "Blue ink"],
+                    ["#0F172A", "#0F172A", "Black ink"],
+                    ["#DC2626", "#DC2626", "Red ink"],
+                    ["#16A34A", "#16A34A", "Green ink"],
+                    ["#D97706", "#D97706", "Amber ink"],
+                    ["#7C3AED", "#7C3AED", "Purple ink"],
+                    ["#0891B2", "#0891B2", "Cyan ink"],
+                    ["#EC4899", "#EC4899", "Pink ink"],
+                  ]
+              ).map(([val, bg, label]) => {
+                const cur = state.readerCursorMode === "hilite" ? state.readerHiliteColor : state.readerInkColor;
+                return `<button class="ink-swatch ${cur === val ? "active" : ""}" type="button" data-ink-swatch="${val}" style="background:${bg};" aria-label="${label}" title="${label}"></button>`;
+              }).join("")}
+            </div>
+            <label class="ink-size-wrap" for="rdStrokeWidth">
+              <span>Thickness</span>
+              <input id="rdStrokeWidth" type="range"
+                min="${state.readerCursorMode === "hilite" ? 10 : 1}"
+                max="${state.readerCursorMode === "hilite" ? 32 : 12}"
+                value="${state.readerCursorMode === "hilite" ? state.readerHiliteWidth : state.readerInkWidth}" />
+              <span class="ink-size-dot" id="rdStrokePreviewDot" style="width:${Math.min(20, Math.max(4, state.readerCursorMode === "hilite" ? state.readerHiliteWidth * 0.6 : state.readerInkWidth * 1.4))}px;height:${Math.min(20, Math.max(4, state.readerCursorMode === "hilite" ? state.readerHiliteWidth * 0.6 : state.readerInkWidth * 1.4))}px;background:${state.readerCursorMode === "hilite" ? state.readerHiliteColor : state.readerInkColor};"></span>
+            </label>
+          </div>
+        ` : ""}
       </div>
       <div class="reader-viewport tone-${state.readerTone} ${state.readerCursorMode === "pan" ? "mode-pan" : "mode-draw"}" id="rdViewport">
-        <div class="reader-canvas-wrap" id="rdCanvasHost"></div>
+        <div class="reader-canvas-wrap" id="rdCanvasHost" style="${state.readerRotate ? `transform:rotate(${state.readerRotate}deg);` : ""}"></div>
       </div>
       ${state.readerTextOut ? `<pre class="text-doc-view" style="margin-top:12px;">${escapeHtml(state.readerTextOut)}</pre>` : ""}
     `;
@@ -3640,9 +3814,50 @@ async function renderReader() {
       renderReader();
     });
 
-    // Direct Cursor / Touch Panning & Freehand Drawing
+    document.getElementById("rdRotateBtn")?.addEventListener("click", () => {
+      state.readerRotate = (state.readerRotate + 90) % 360;
+      renderReader();
+    });
+    document.getElementById("undoInkBtn")?.addEventListener("click", () => {
+      const list = state.readerStrokes[state.readerPage];
+      if (list?.length) {
+        list.pop();
+        repaintReaderCanvas();
+        setStatus(`Undid last stroke on Page ${state.readerPage}.`);
+      }
+    });
+    workspaceStage.querySelectorAll("[data-ink-swatch]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        if (state.readerCursorMode === "hilite") state.readerHiliteColor = btn.dataset.inkSwatch;
+        else state.readerInkColor = btn.dataset.inkSwatch;
+        renderReader();
+      });
+    });
+    document.getElementById("rdStrokeWidth")?.addEventListener("input", (e) => {
+      const val = Number(e.target.value);
+      if (state.readerCursorMode === "hilite") state.readerHiliteWidth = val;
+      else state.readerInkWidth = val;
+      const dot = document.getElementById("rdStrokePreviewDot");
+      if (dot) {
+        const px = Math.min(20, Math.max(4, state.readerCursorMode === "hilite" ? val * 0.6 : val * 1.4));
+        dot.style.width = `${px}px`;
+        dot.style.height = `${px}px`;
+      }
+    });
+
+    // Direct Cursor / Touch Panning, Eraser & Freehand Drawing
     let panStart = null;
     let activeStroke = null;
+    let isErasing = false;
+    const eraseAtPoint = (nx, ny) => {
+      const list = state.readerStrokes[state.readerPage];
+      if (!list?.length) return;
+      const before = list.length;
+      state.readerStrokes[state.readerPage] = list.filter(s =>
+        !s.pts.some(pt => Math.hypot(pt.x - nx, pt.y - ny) < 0.025)
+      );
+      if (state.readerStrokes[state.readerPage].length !== before) repaintReaderCanvas();
+    };
     c.addEventListener("pointerdown", (e) => {
       if (state.readerCursorMode === "pan") {
         panStart = {
@@ -3652,10 +3867,17 @@ async function renderReader() {
           st: vpEl.scrollTop,
         };
         c.setPointerCapture(e.pointerId);
+      } else if (state.readerCursorMode === "erase") {
+        isErasing = true;
+        const b = c.getBoundingClientRect();
+        eraseAtPoint((e.clientX - b.left) / b.width, (e.clientY - b.top) / b.height);
+        c.setPointerCapture(e.pointerId);
       } else {
         const b = c.getBoundingClientRect();
         activeStroke = {
           mode: state.readerCursorMode,
+          color: state.readerCursorMode === "hilite" ? state.readerHiliteColor : state.readerInkColor,
+          width: state.readerCursorMode === "hilite" ? state.readerHiliteWidth : state.readerInkWidth,
           pts: [
             {
               x: (e.clientX - b.left) / b.width,
@@ -3670,6 +3892,9 @@ async function renderReader() {
       if (panStart) {
         vpEl.scrollLeft = panStart.sl - (e.clientX - panStart.x);
         vpEl.scrollTop = panStart.st - (e.clientY - panStart.y);
+      } else if (isErasing) {
+        const b = c.getBoundingClientRect();
+        eraseAtPoint((e.clientX - b.left) / b.width, (e.clientY - b.top) / b.height);
       } else if (activeStroke) {
         const b = c.getBoundingClientRect();
         activeStroke.pts.push({
@@ -3681,6 +3906,7 @@ async function renderReader() {
     });
     c.addEventListener("pointerup", () => {
       panStart = null;
+      isErasing = false;
       if (activeStroke && activeStroke.pts.length > 1) {
         state.readerStrokes[state.readerPage] =
           state.readerStrokes[state.readerPage] || [];
@@ -3699,6 +3925,14 @@ async function renderReader() {
       state.readerPage++;
       state.readerTextOut = "";
       renderReader();
+    });
+    document.getElementById("rdPageJump")?.addEventListener("change", (e) => {
+      const target = Math.max(1, Math.min(pdfDoc.numPages, parseInt(e.target.value, 10) || state.readerPage));
+      if (target !== state.readerPage) {
+        state.readerPage = target;
+        state.readerTextOut = "";
+        renderReader();
+      }
     });
     document.getElementById("clearInkBtn")?.addEventListener("click", () => {
       state.readerStrokes[state.readerPage] = [];
@@ -3740,9 +3974,9 @@ async function renderReader() {
             pctx.lineCap = "round";
             pctx.lineJoin = "round";
             pctx.strokeStyle =
-              s.mode === "hilite" ? "rgba(250, 204, 21, 0.42)" : "#0A66FF";
+              s.color || (s.mode === "hilite" ? "rgba(250, 204, 21, 0.42)" : "#0A66FF");
             pctx.lineWidth =
-              (s.mode === "hilite" ? 18 : 3) * (vpExp.scale / renderScale);
+              (s.width || (s.mode === "hilite" ? 18 : 3)) * (vpExp.scale / renderScale);
             pctx.beginPath();
             s.pts.forEach((pt, idx) => {
               if (idx === 0) pctx.moveTo(pt.x * pc.width, pt.y * pc.height);
@@ -5891,5 +6125,92 @@ async function renderIntegrity() {
       }
     });
 }
+
+// ---------------- Desktop Quick Tool Switcher (Ctrl+K / Cmd+K, disabled on mobile view) ----------------
+(() => {
+  const modal = document.getElementById("cmdPaletteModal");
+  const input = document.getElementById("cmdPaletteInput");
+  const list = document.getElementById("cmdPaletteList");
+  const triggerBtn = document.getElementById("cmdPaletteBtn");
+  const closeBtn = document.getElementById("cmdPaletteClose");
+  const hintEl = document.getElementById("cmdShortcutHint");
+  if (!modal || !input || !list) return;
+
+  if (hintEl && /Mac|iPhone|iPad/i.test(navigator.platform || "")) {
+    hintEl.textContent = "⌘K";
+  }
+
+  const CMD_TOOLS = [
+    { id: "hub", title: "All Tools (Home Hub)", sub: "Browse all offline tools" },
+    ...Object.entries(TOOL_META).map(([id, m]) => ({ id, title: m.title, sub: m.dropSub || "" })),
+  ];
+
+  let activeIdx = 0;
+  let filtered = CMD_TOOLS;
+
+  function renderCmdList() {
+    const q = input.value.trim().toLowerCase();
+    filtered = q
+      ? CMD_TOOLS.filter(t => t.title.toLowerCase().includes(q) || t.sub.toLowerCase().includes(q) || t.id.includes(q))
+      : CMD_TOOLS;
+    if (activeIdx >= filtered.length) activeIdx = 0;
+    list.innerHTML = filtered.map((t, i) => `
+      <button class="cmd-item ${i === activeIdx ? "active" : ""}" type="button" role="option" aria-selected="${i === activeIdx}" data-cmd-id="${t.id}">
+        <strong>${escapeHtml(t.title)}</strong>
+        <span>${escapeHtml(t.id === "hub" ? "Home" : t.id)}</span>
+      </button>
+    `).join("") || `<div style="padding:12px;color:var(--muted);font-size:13px;">No matching tools found.</div>`;
+
+    list.querySelectorAll("[data-cmd-id]").forEach(btn => {
+      btn.addEventListener("click", () => selectTool(btn.dataset.cmdId));
+    });
+  }
+
+  function openCmd() {
+    if (window.innerWidth <= 768) return;
+    modal.hidden = false;
+    input.value = "";
+    activeIdx = 0;
+    renderCmdList();
+    setTimeout(() => input.focus(), 20);
+  }
+
+  function closeCmd() {
+    modal.hidden = true;
+  }
+
+  function selectTool(id) {
+    closeCmd();
+    if (id === "hub") openHub();
+    else openTool(id);
+  }
+
+  triggerBtn?.addEventListener("click", openCmd);
+  closeBtn?.addEventListener("click", closeCmd);
+  modal.addEventListener("click", e => { if (e.target === modal) closeCmd(); });
+  input.addEventListener("input", () => { activeIdx = 0; renderCmdList(); });
+  input.addEventListener("keydown", e => {
+    if (e.key === "Escape") { e.preventDefault(); closeCmd(); }
+    else if (e.key === "ArrowDown") {
+      e.preventDefault();
+      if (filtered.length) { activeIdx = (activeIdx + 1) % filtered.length; renderCmdList(); }
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      if (filtered.length) { activeIdx = (activeIdx - 1 + filtered.length) % filtered.length; renderCmdList(); }
+    } else if (e.key === "Enter" && filtered[activeIdx]) {
+      e.preventDefault();
+      selectTool(filtered[activeIdx].id);
+    }
+  });
+
+  window.addEventListener("keydown", e => {
+    if (window.innerWidth <= 768) return;
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+      e.preventDefault();
+      if (modal.hidden) openCmd();
+      else closeCmd();
+    }
+  });
+})();
 
 openHub();

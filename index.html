@@ -60,6 +60,10 @@
       </nav>
 
       <div class="nav-actions">
+        <button class="cmd-trigger" id="cmdPaletteBtn" type="button" title="Quick Switch Tool (Ctrl+K / Cmd+K)">
+          <span>Switch</span>
+          <kbd id="cmdShortcutHint" aria-hidden="true">Ctrl+K</kbd>
+        </button>
         <div class="offline-badge" id="offlineStatusPill" title="Bookmark this page to keep working offline without internet">
           <span class="dot"></span>
           <span id="offlineStatusText">Local</span>
@@ -258,7 +262,10 @@
       <div class="studio-bar-left">
         <button class="action-chip" id="backToHubBtn" type="button">&larr; All Tools</button>
         <div>
-          <h2 id="toolHeading">Interactive Document Reader</h2>
+          <div class="tool-heading-row">
+            <h2 id="toolHeading">Interactive Document Reader</h2>
+            <span class="format-badge" id="loadedFormatBadge" hidden></span>
+          </div>
           <span class="studio-sub" id="dropSubtitle">Processed 100% locally inside your device memory.</span>
         </div>
       </div>
@@ -405,6 +412,20 @@
         <button class="btn-secondary" id="saveRenameCancel" type="button">Cancel</button>
         <button class="btn-primary" id="saveRenameConfirm" type="button">Download</button>
       </div>
+    </div>
+  </div>
+
+  <div class="toast-stack" id="toastStack" aria-live="polite" aria-atomic="true"></div>
+
+  <div class="pw-modal-backdrop" id="cmdPaletteModal" role="dialog" aria-modal="true" aria-labelledby="cmdPaletteTitle" hidden>
+    <div class="pw-modal-card cmd-palette-card" role="document" tabindex="-1">
+      <h3 id="cmdPaletteTitle" class="sr-only">Quick Switch Tool</h3>
+      <div class="pw-input-row">
+        <label class="sr-only" for="cmdPaletteInput">Search tools</label>
+        <input id="cmdPaletteInput" type="text" placeholder="Jump to a tool (Reader, Compress, Merge, Security...)" autocomplete="off" />
+        <button class="chip-btn" id="cmdPaletteClose" type="button" aria-label="Close quick switcher">Esc</button>
+      </div>
+      <div class="cmd-list" id="cmdPaletteList" role="listbox" aria-label="Available tools"></div>
     </div>
   </div>
 
