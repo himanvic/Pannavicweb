@@ -3251,7 +3251,7 @@ readerFullscreenBtn?.addEventListener("click", async () => {
     if (document.fullscreenElement) {
       await document.exitFullscreen();
     } else {
-      await document.getElementById("studioView")?.requestFullscreen();
+      await (workspaceStage || document.getElementById("studioView"))?.requestFullscreen();
     }
   } catch {
     setStatus("Full Screen is not supported or was blocked by this browser.");
@@ -3269,6 +3269,9 @@ document.addEventListener("fullscreenchange", () => {
     "aria-label",
     active ? "Exit Full Screen" : "Enter Full Screen",
   );
+  if (state.tool === "reader" && state.files.length > 0) {
+    setTimeout(() => renderReader(), 80);
+  }
 });
 
 async function renderCurrentTool() {
@@ -3628,9 +3631,10 @@ async function renderReader() {
         viewportPadding * 2 -
         4,
     );
+    const fsActive = document.fullscreenElement === workspaceStage;
     const availableHeight = Math.max(
       280,
-      window.innerHeight - (window.innerWidth <= 760 ? 270 : 285),
+      window.innerHeight - (fsActive ? 145 : window.innerWidth <= 760 ? 270 : 285),
     );
     const fitWidthScale = availableWidth / baseViewport.width;
     const fitPageScale = Math.min(fitWidthScale, availableHeight / baseViewport.height);
