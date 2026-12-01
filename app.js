@@ -3374,7 +3374,7 @@ async function renderAppleConvert() {
   inspectorBody.innerHTML = `
     <div class="grouped-panel tool-file-summary">
       <span class="section-cap">APPLE EXPORT</span>
-      <div class="stat-row"><span>Opened File</span><strong>${f ? escapeHtml(f.name) : "None"}</strong></div>
+      <div class="stat-row"><span>Opened File</span><strong title="${f ? escapeHtml(f.name) : ""}">${f ? escapeHtml(f.name) : "None"}</strong></div>
       <div class="stat-row"><span>Type</span><strong>${isHeic ? "HEIC/HEIF Photo" : isVideo ? "MOV/M4V Video" : isIwork ? "Apple iWork document" : "Not selected"}</strong></div>
     </div>
     <div class="grouped-panel" style="margin-top:10px;">
@@ -3549,6 +3549,7 @@ async function renderReader() {
     f && !isPdf && !isIwork && !isDocx && !isPptx && !isXlsx && !isLegacyXls && !isImg;
 
   state.readerCursorMode = state.readerCursorMode || "pan";
+  state.readerFitMode = state.readerFitMode || "page";
   state.readerInkColor = state.readerInkColor || "#0A66FF";
   state.readerInkWidth = state.readerInkWidth || 3;
   state.readerHiliteColor = state.readerHiliteColor || "rgba(250, 204, 21, 0.42)";
@@ -3561,7 +3562,7 @@ async function renderReader() {
   inspectorBody.innerHTML = `
     <div class="grouped-panel tool-file-summary">
       <span class="section-cap">DOCUMENT</span>
-      <div class="stat-row"><span>Opened File</span><strong>${f ? escapeHtml(f.name) : "None"}</strong></div>
+      <div class="stat-row"><span>Opened File</span><strong title="${f ? escapeHtml(f.name) : ""}">${f ? escapeHtml(f.name) : "None"}</strong></div>
       <div class="stat-row"><span>Size</span><strong>${f ? fmtSize(f.bytes.length) : "—"}</strong></div>
     </div>
     ${
@@ -3627,10 +3628,16 @@ async function renderReader() {
         viewportPadding * 2 -
         4,
     );
+    const availableHeight = Math.max(
+      280,
+      window.innerHeight - (window.innerWidth <= 760 ? 270 : 285),
+    );
+    const fitWidthScale = availableWidth / baseViewport.width;
+    const fitPageScale = Math.min(fitWidthScale, availableHeight / baseViewport.height);
     const fitScale =
-      window.innerWidth <= 1060
-        ? Math.min(1, availableWidth / baseViewport.width)
-        : 1;
+      state.readerFitMode === "page"
+        ? Math.min(1.35, fitPageScale)
+        : Math.min(1.35, fitWidthScale);
     const renderScale = state.readerZoom * fitScale;
     const vp = pg.getViewport({ scale: renderScale });
     const maxCanvasPixels = state.lowRam ? 4_000_000 : 16_000_000;
@@ -3690,13 +3697,13 @@ async function renderReader() {
       <div class="reader-toolbar">
         <div class="reader-toolbar-main">
           <div class="reader-page-controls">
-            <button class="chip-btn" id="rdPrev" type="button" ${state.readerPage <= 1 ? "disabled" : ""}>&larr; Prev</button>
+            <button class="chip-btn" id="rdPrev" type="button" ${state.readerPage <= 1 ? "disabled" : ""} aria-label="Previous page">&larr; Prev</button>
             <span class="reader-page-indicator">
               <label class="sr-only" for="rdPageJump">Jump to page number</label>
               <input class="reader-page-jump" id="rdPageJump" type="number" min="1" max="${pdfDoc.numPages}" value="${state.readerPage}" />
-              <span>of ${pdfDoc.numPages}</span>
+              <span>/ ${pdfDoc.numPages}</span>
             </span>
-            <button class="chip-btn" id="rdNext" type="button" ${state.readerPage >= pdfDoc.numPages ? "disabled" : ""}>Next &rarr;</button>
+            <button class="chip-btn" id="rdNext" type="button" ${state.readerPage >= pdfDoc.numPages ? "disabled" : ""} aria-label="Next page">Next &rarr;</button>
           </div>
           <div class="reader-view-controls">
             <div class="reader-zoom-controls" aria-label="Page zoom controls">
@@ -3704,20 +3711,26 @@ async function renderReader() {
               <span id="rdZoomValue">${Math.round(state.readerZoom * 100)}%</span>
               <button class="chip-btn" id="rdZoomIn" type="button" aria-label="Zoom in">+</button>
             </div>
+            <button class="chip-btn ${state.readerFitMode === "page" ? "active" : ""}" id="rdFitBtn" type="button" title="Toggle Fit Page / Fit Width">${state.readerFitMode === "page" ? "Fit Page" : "Fit Width"}</button>
             <button class="chip-btn" id="rdRotateBtn" type="button" title="Rotate page view 90 degrees" aria-label="Rotate page view">&#8635; ${state.readerRotate}&deg;</button>
             <span id="readerFullscreenSlot"></span>
           </div>
+          <div class="reader-tool-actions">
+            <button class="btn-primary" id="saveAnnotatedPdfBtn" type="button">Save Marked PDF</button>
+            <button class="btn-secondary" id="extractPageTxtBtn" type="button">Extract Text</button>
+            <button class="btn-secondary" id="clearInkBtn" type="button">Clear</button>
+          </div>
         </div>
         <div class="reader-tools-row">
-          <div class="reader-tool-group" role="group" aria-label="Annotation tools">
-            <span class="reader-tool-label">ANNOTATE</span>
+          <div class="reader-tool-group reader-segmented" role="group" aria-label="Annotation tools">
+            <span class="reader-tool-label">TOOLS</span>
             <button class="chip-btn ${state.readerCursorMode === "pan" ? "active" : ""}" aria-pressed="${state.readerCursorMode === "pan"}" data-rcur="pan" type="button">Hand</button>
             <button class="chip-btn ${state.readerCursorMode === "draw" ? "active" : ""}" aria-pressed="${state.readerCursorMode === "draw"}" data-rcur="draw" type="button">Ink</button>
             <button class="chip-btn ${state.readerCursorMode === "hilite" ? "active" : ""}" aria-pressed="${state.readerCursorMode === "hilite"}" data-rcur="hilite" type="button">Highlight</button>
             <button class="chip-btn ${state.readerCursorMode === "erase" ? "active" : ""}" aria-pressed="${state.readerCursorMode === "erase"}" data-rcur="erase" type="button">Eraser</button>
             <button class="chip-btn" id="undoInkBtn" type="button" title="Undo last stroke">Undo</button>
           </div>
-          <div class="reader-tool-group" role="group" aria-label="Page tone">
+          <div class="reader-tool-group reader-segmented" role="group" aria-label="Page tone">
             <span class="reader-tool-label">TONE</span>
             ${[
               ["normal", "Normal"],
@@ -3729,11 +3742,6 @@ async function renderReader() {
               <button class="chip-btn ${state.readerTone === tone ? "active" : ""}" aria-pressed="${state.readerTone === tone}" data-rtone="${tone}" type="button">${label}</button>`,
               )
               .join("")}
-          </div>
-          <div class="reader-tool-actions">
-            <button class="btn-primary" id="saveAnnotatedPdfBtn" type="button">Save Marked PDF</button>
-            <button class="btn-secondary" id="extractPageTxtBtn" type="button">Extract Text</button>
-            <button class="btn-secondary" id="clearInkBtn" type="button">Clear Markings</button>
           </div>
         </div>
         ${(state.readerCursorMode === "draw" || state.readerCursorMode === "hilite") ? `
@@ -3814,6 +3822,11 @@ async function renderReader() {
       renderReader();
     });
 
+    document.getElementById("rdFitBtn")?.addEventListener("click", () => {
+      state.readerFitMode = state.readerFitMode === "page" ? "width" : "page";
+      state.readerZoom = 1;
+      renderReader();
+    });
     document.getElementById("rdRotateBtn")?.addEventListener("click", () => {
       state.readerRotate = (state.readerRotate + 90) % 360;
       renderReader();
