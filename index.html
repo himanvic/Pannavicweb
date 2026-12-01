@@ -69,30 +69,10 @@
           <span id="offlineStatusText">Local</span>
         </div>
 
-        <!-- Compact Theme Dropdown Menu (Auto System | Light | Dark) -->
-        <div class="theme-dropdown" id="themeDropdown">
-          <button class="theme-trigger" id="themeMenuBtn" type="button" aria-haspopup="menu" aria-expanded="false" title="Color Theme">
-            <span class="theme-trigger-icon" id="activeThemeIcon"></span>
-            <span class="caret" aria-hidden="true">&#9662;</span>
-          </button>
-          <div class="theme-menu" id="themeMenu" role="menu" hidden>
-            <button class="theme-menu-item active" data-theme-choice="system" role="menuitem" type="button">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
-              <span>Auto (System)</span>
-              <span class="menu-check">&#10003;</span>
-            </button>
-            <button class="theme-menu-item" data-theme-choice="light" role="menuitem" type="button">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><line x1="12" y1="2" x2="12" y2="4"/><line x1="12" y1="20" x2="12" y2="22"/><line x1="4.93" y1="4.93" x2="6.34" y2="6.34"/><line x1="17.66" y1="17.66" x2="19.07" y2="19.07"/><line x1="2" y1="12" x2="4" y2="12"/><line x1="20" y1="12" x2="22" y2="12"/><line x1="4.93" y1="19.07" x2="6.34" y2="17.66"/><line x1="17.66" y1="6.34" x2="19.07" y2="4.93"/></svg>
-              <span>Light</span>
-              <span class="menu-check">&#10003;</span>
-            </button>
-            <button class="theme-menu-item" data-theme-choice="dark" role="menuitem" type="button">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
-              <span>Dark</span>
-              <span class="menu-check">&#10003;</span>
-            </button>
-          </div>
-        </div>
+        <!-- 1-Click Animated Theme Toggle (Defaults to Auto System) -->
+        <button class="theme-toggle-btn" id="themeMenuBtn" type="button" aria-label="Toggle color theme" aria-pressed="false" title="Toggle Light / Dark Mode">
+          <span class="theme-trigger-icon" id="activeThemeIcon"></span>
+        </button>
 
         <button class="action-chip accent" id="pwaInstallBtn" type="button" hidden>+ Install App</button>
       </div>

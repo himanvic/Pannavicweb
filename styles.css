@@ -4091,15 +4091,46 @@ body.reader-immersive .reader-canvas-wrap canvas {
 }
 .cmd-trigger,
 .offline-badge,
-.theme-trigger {
+.theme-trigger,
+.theme-toggle-btn {
   height: 32px;
   border-radius: 9px;
   border: 1px solid var(--border);
   background: var(--surface-solid);
 }
+.theme-toggle-btn {
+  width: 32px;
+  padding: 0;
+  color: var(--text);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+.theme-toggle-btn:hover {
+  border-color: var(--folio-accent);
+}
+.theme-toggle-btn svg {
+  width: 16px;
+  height: 16px;
+}
+@keyframes themeSpinPop {
+  0% { transform: rotate(-70deg) scale(0.72); opacity: 0.4; }
+  100% { transform: rotate(0deg) scale(1); opacity: 1; }
+}
+.theme-toggle-btn .theme-trigger-icon.is-animating {
+  animation: themeSpinPop 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+}
+@media (prefers-reduced-motion: reduce) {
+  .theme-toggle-btn .theme-trigger-icon.is-animating {
+    animation: none;
+  }
+}
 [data-theme="dark"] .cmd-trigger,
 [data-theme="dark"] .offline-badge,
-[data-theme="dark"] .theme-trigger {
+[data-theme="dark"] .theme-trigger,
+[data-theme="dark"] .theme-toggle-btn {
   background: #121724;
 }
 
