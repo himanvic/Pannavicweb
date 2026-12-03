@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import { readFile, access } from "node:fs/promises";
+import { createRequire } from "node:module";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const read = (filename) => readFile(path.join(root, filename), "utf8");
+const require = createRequire(import.meta.url);
 
 test("HTML resource references are local or protected by Subresource Integrity", async () => {
   const htmlFiles = ["index.html", "security.html", "compatibility.html"];
@@ -52,6 +54,21 @@ test("QPDF worker, PDF.js worker, and WASM are included in offline precache", as
     await access(path.join(root, asset.replace(/^\.\//, "")));
   }
   await access(path.join(root, "THIRD_PARTY_NOTICES.md"));
+});
+
+test("interactive sample is an embedded two-page PDF under 100 KB", async () => {
+  const app = await read("app.js");
+  const match = app.match(/const SAMPLE_PDF_BASE64 = "([A-Za-z0-9+/=]+)";/);
+  assert.ok(match, "sample PDF base64 is missing");
+  const bytes = Buffer.from(match[1], "base64");
+  assert.ok(bytes.length > 0 && bytes.length < 100 * 1024);
+  const { PDFDocument } = require(path.join(root, "vendor", "pdf-lib.min.js"));
+  const pdf = await PDFDocument.load(bytes);
+  assert.equal(pdf.getPageCount(), 2);
+
+  const serviceWorker = await read("sw.js");
+  assert.doesNotMatch(app, /from "\.\/sample-pdf-data\.js"/);
+  assert.doesNotMatch(serviceWorker, /sample-pdf-data\.js/);
 });
 
 test("the app CSP permits local workers and disallows remote connections", async () => {
