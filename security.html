@@ -14,7 +14,7 @@
         <a class="folio-open-chip" href="/">&larr; Back to Pannavic Web</a>
         <div class="folio-doc-meta">
           <span class="folio-doc-name">Security &amp; Offline Privacy</span>
-          <span class="folio-offline-chip">100% On-Device</span>
+          <span class="folio-offline-chip">Processed in browser</span>
         </div>
       </div>
       <div class="folio-topbar-right">
@@ -31,7 +31,7 @@
         <ul>
           <li>PDF parsing, editing, encryption, conversion, and hashing use bundled browser code and WebAssembly.</li>
           <li>PDF files are not sent to Pannavic servers. Clear the workspace or close the tab to discard the app's in-memory session.</li>
-          <li>The service worker caches application assets for offline use. It may fetch same-origin app updates and assets; that is separate from document processing.</li>
+          <li>The first visit requires internet access. The service worker caches application assets so the app can work offline after caching; while online, it may fetch same-origin app updates and assets. These requests are separate from document processing.</li>
           <li>Browser extensions, the operating system, downloaded outputs, and other software on your device remain outside this site's control.</li>
         </ul>
       </section>
@@ -40,12 +40,12 @@
         <h2 id="verify-title">Verify offline privacy yourself</h2>
         <ol>
           <li>Open Developer Tools → Network and enable “Preserve log”.</li>
-          <li>Use a non-sensitive sample document first, then run a tool and inspect requests.</li>
-          <li>Document processing should create no request containing your file. Application assets are same-origin.</li>
-          <li>In Application/Storage, confirm the service worker and its local cache. Then enable browser offline mode and reload.</li>
+          <li>On the first visit, allow the application assets to load and cache. Use a non-sensitive sample document, run a tool, and inspect requests.</li>
+          <li>Document processing should create no request containing your file. Application assets and update checks may make same-origin requests while online.</li>
+          <li>In Application/Storage, confirm the service worker and its local cache. Then enable browser offline mode and reload to check the cached app.</li>
           <li>Inspect the document response's Content-Security-Policy. The app sets <code>connect-src 'none'</code>; its service worker has narrowly scoped same-origin fetch access for caching.</li>
         </ol>
-        <p>These are reproducible checks, not a guarantee against a compromised browser, device, hosting account, or future code change. Review the public source and automated checks before relying on sensitive workflows.</p>
+        <p>Because the app is static and client-side, you can inspect its network behavior yourself using the steps above. These checks show the behavior of the tested build; they are not a guarantee against a compromised browser, device, hosting account, or future code change. Avoid relying on an unverified build for sensitive workflows.</p>
       </section>
 
       <section class="stat-card" aria-labelledby="crypto-title">

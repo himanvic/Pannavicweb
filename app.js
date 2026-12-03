@@ -2986,7 +2986,7 @@ const TOOL_META = {
     accept: ".pdf",
     multiple: false,
     dropTitle: "Choose Document A and Document B Below",
-    dropSub: "Inspect page changes and pixel diffs locally with zero uploads.",
+    dropSub: "Inspect page changes and pixel diffs in this browser; documents are not sent to Pannavic.",
   },
   integrity: {
     title: "AES-256 PDF Lock, Scrub & Verify",
@@ -3244,7 +3244,7 @@ async function generateSamplePdfBytes() {
     { x: 56, y: 650, size: 12, font: bold, color: rgb(0.75, 0.12, 0.12) },
   );
   p1.drawText(
-    "Page 1 of 2 — Processed 100% locally inside your browser memory.",
+    "Page 1 of 2 — Processed in this browser; no document upload is used.",
     { x: 56, y: 580, size: 11, font: reg, color: rgb(0.25, 0.28, 0.35) },
   );
   const p2 = doc.addPage([595, 842]);
@@ -3595,7 +3595,7 @@ async function renderAppleConvert() {
             return score(nameA) - score(nameB);
           });
         if (!pdfEntries.length) {
-          throw new Error("No embedded PDF preview was found. This file cannot be converted fully offline in a browser. Open it in Pages, Numbers, or Keynote and choose Export > PDF, then upload the exported PDF here.");
+          throw new Error("No embedded PDF preview was found. Pannavic cannot convert this file in-browser without one. Open it in Pages, Numbers, or Keynote and choose Export > PDF, then open the exported PDF here.");
         }
         const [pdfName, pdfBytes] = pdfEntries[0];
         const baseName = f.name.replace(/\.[^.]+$/, "");
@@ -5320,6 +5320,11 @@ async function renderConvert() {
     }
     <button class="btn-primary" id="runConvertBtn" type="button" ${state.files.length ? "" : "disabled"}>Convert &amp; Download</button>
     <button class="btn-secondary" id="abortConvertBtn" style="margin-top:8px;" type="button">Stop Running Job</button>
+    ${
+      !hasPdf && !hasImgs && /\.(docx|pptx|xlsx)$/i.test(first?.name || "")
+        ? `<p class="tool-privacy-note">Office-to-PDF conversion may change fonts, tables, or layout. Review the exported file before using or sharing it.</p>`
+        : ""
+    }
   `;
 
   inspectorBody.querySelectorAll("[data-cfmt]").forEach((b) => {
@@ -5516,7 +5521,7 @@ async function renderCompress() {
       <div class="stat-row"><span>Target</span><strong id="compressTargetValue">Under ${state.targetKb >= 1024 ? `${(state.targetKb / 1024).toFixed(state.targetKb % 1024 ? 1 : 0)} MB` : `${state.targetKb} KB`}</strong></div>
     </div>
     <button class="btn-primary" id="runCompressBtn" type="button" disabled>Compress ${state.files.length > 1 ? `${state.files.length} files` : "file"}</button>
-    <p class="tool-privacy-note">Processed on this device. Your file is never uploaded.</p>
+    <p class="tool-privacy-note">Files are processed in this browser; this tool does not send documents to Pannavic.</p>
   `;
 
   inspectorBody.querySelectorAll("[data-kb]").forEach((b) => {
@@ -5539,7 +5544,7 @@ async function renderCompress() {
   });
 
   if (!f) {
-    workspaceStage.innerHTML = `<div class="tool-empty-state"><span class="tool-empty-icon" aria-hidden="true">↓</span><h3>Ready when you are</h3><p>Choose a PDF or photo, then set the maximum size it needs to fit under.</p><span class="tool-empty-hint">Works offline with no uploads</span></div>`;
+    workspaceStage.innerHTML = `<div class="tool-empty-state"><span class="tool-empty-icon" aria-hidden="true">↓</span><h3>Ready when you are</h3><p>Choose a PDF or photo, then set the maximum size it needs to fit under.</p><span class="tool-empty-hint">Works offline after application assets are cached</span></div>`;
     return;
   }
 
@@ -6080,7 +6085,7 @@ async function renderRedact() {
       <button class="btn-secondary" id="addCoordinateRedactionBtn" type="button" ${pdfDoc ? "" : "disabled"}>Add blackout box</button>
     </details>
     <button class="btn-primary" id="exportRedactBtn" type="button" ${pdfDoc ? "" : "disabled"}>Flatten &amp; download PDF</button>
-    <p class="tool-privacy-note">Export rasterizes each page at a minimum of 200 DPI, strips document text and metadata, and verifies that no text remains extractable.</p>
+    <p class="tool-privacy-note">The export is image-based: text will not be selectable or searchable. It rasterizes pages at a minimum of 200 DPI and verifies that no text remains extractable. Inspect the saved file in another viewer; do not rely on this beta for legal or highly sensitive redaction.</p>
   `;
 
   document.getElementById("stampInput")?.addEventListener("input", (e) => {
@@ -7220,10 +7225,11 @@ async function renderIntegrity() {
         : ""
     }
     <div class="grouped-panel" style="margin-top:12px;">
-      <span class="section-cap">ZERO-UPLOAD PROOF &amp; SHRED</span>
-      <div class="stat-row"><span>External Uploads</span><strong style="color:var(--green);">0 B Sent</strong></div>
+      <span class="section-cap">LOCAL PROCESSING &amp; SESSION</span>
+      <div class="stat-row"><span>Document processing</span><strong style="color:var(--green);">In this browser</strong></div>
       <button class="btn-secondary" id="shredSessionBtn" style="margin-top:8px;width:100%;" type="button" ${f ? "" : "disabled"}>Shred Session RAM</button>
     </div>
+    <p class="tool-privacy-note">AES-256 encryption requires a compatible PDF reader. Use a strong, unique password; weak passwords may be guessed or cracked. Permission restrictions are not enforced by every viewer. Do not rely on this beta for legal or highly sensitive documents.</p>
   `;
 
   if (!f) {

@@ -7,16 +7,16 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="theme-color" content="#0A66FF" />
   <title>Pannavic Web — Offline PDF &amp; Document Studio</title>
-  <meta name="description" content="Private, offline PDF, Word, PowerPoint, Excel, and image tools for modern browsers on Windows, Android, macOS, and iOS." />
+  <meta name="description" content="PDF, Office, and image tools that process files in your browser and work offline after the first visit and asset caching." />
   <meta property="og:title" content="Pannavic Web — Offline PDF &amp; Document Studio" />
-  <meta property="og:description" content="Private, 100% offline PDF, Word, PowerPoint, Excel &amp; image studio running locally in your browser with zero uploads." />
+  <meta property="og:description" content="PDF, Office, and image tools that process files in your browser and work offline after the first visit and asset caching." />
   <meta property="og:type" content="website" />
   <meta property="og:url" content="https://pannavicweb.pages.dev/" />
   <meta property="og:image" content="https://pannavicweb.pages.dev/og-preview.png" />
   <meta property="og:image:alt" content="Pannavic Web offline document studio with the Pannavic favicon and private, on-device tools." />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="Pannavic Web — Offline PDF &amp; Document Studio" />
-  <meta name="twitter:description" content="Private, 100% offline PDF, Word, PowerPoint, Excel &amp; image studio in your browser." />
+  <meta name="twitter:description" content="PDF, Office, and image tools that process files in your browser and work offline after the first visit and asset caching." />
   <meta name="twitter:image" content="https://pannavicweb.pages.dev/og-preview.png" />
   <meta name="twitter:image:alt" content="Pannavic Web offline document studio with the Pannavic favicon and private, on-device tools." />
   <link rel="icon" type="image/svg+xml" href="favicon.svg" />
@@ -64,7 +64,7 @@
           <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="20" y1="20" x2="16.2" y2="16.2"/></svg>
           <kbd id="cmdShortcutHint" aria-hidden="true">Ctrl+K</kbd>
         </button>
-        <div class="offline-badge" id="offlineStatusPill" title="Bookmark this page to keep working offline without internet">
+        <div class="offline-badge" id="offlineStatusPill" title="Works offline after the first visit and application assets are cached">
           <span class="dot"></span>
           <span id="offlineStatusText">Local</span>
         </div>
@@ -83,12 +83,13 @@
   <main class="hub-view container view-animate" id="hubView">
     <section class="hub-hero reveal-item">
       <div class="hero-kicker">
-        <span>100% On-Device &bull; Zero Cloud Uploads</span>
+        <span>BETA &bull; Files processed in your browser &bull; No document-upload API</span>
       </div>
       <h1>Documents handled privately, <span class="gradient-span">right on your device.</span></h1>
       <p>
-        Open PDFs, Word, and PowerPoint decks, compress to exact upload limits, convert dark slides for printing, redact permanently, and lock PDFs — zero server uploads.
+        Open PDFs, Word, and PowerPoint decks, compress to exact upload limits, convert dark slides for printing, redact permanently, and lock PDFs. Documents are processed in this browser; the app has no document-upload API.
       </p>
+      <p>Visit once while online to cache the app. It can then work offline; when online, it may fetch same-origin app updates.</p>
     </section>
 
     <section class="hub-dropzone-wrap reveal-item" aria-label="Quick local file opener">
@@ -244,7 +245,7 @@
             <h2 id="toolHeading">Interactive Document Reader</h2>
             <span class="format-badge" id="loadedFormatBadge" hidden></span>
           </div>
-          <span class="studio-sub" id="dropSubtitle">Processed 100% locally inside your device memory.</span>
+          <span class="studio-sub" id="dropSubtitle">Files are processed in this browser.</span>
         </div>
       </div>
       <div class="studio-bar-right">
@@ -343,12 +344,13 @@
         <button class="footer-link-btn" data-tool="apple" type="button">HEIC, MOV &amp; iWork Convert</button>
         <a href="/security">Security architecture</a>
         <a href="/compatibility">Compatibility</a>
+        <a href="/THIRD_PARTY_NOTICES.md">Third-party notices</a>
       </div>
     </div>
 
     <div class="container footer-bottom">
       <span>&copy; 2026 Pannavic &bull; Crafted for Offline Privacy</span>
-      <span>Bookmark this page once to keep using it offline anytime</span>
+      <span>Works offline after the first visit and application assets are cached</span>
     </div>
   </footer>
 
@@ -400,7 +402,7 @@
       </div>
       <div class="save-local-pill">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
-        <span>100% On-Device &middot; Zero Cloud Uploads</span>
+        <span>Files processed in your browser &middot; No document-upload API</span>
       </div>
       <div class="pw-modal-actions">
         <button class="btn-secondary" id="saveRenameCancel" type="button">Cancel</button>
