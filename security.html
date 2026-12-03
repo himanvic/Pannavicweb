@@ -46,6 +46,7 @@
           <li>Inspect the document response's Content-Security-Policy. The app sets <code>connect-src 'none'</code>; its service worker has narrowly scoped same-origin fetch access for caching.</li>
         </ol>
         <p>Because the app is static and client-side, you can inspect its network behavior yourself using the steps above. These checks show the behavior of the tested build; they are not a guarantee against a compromised browser, device, hosting account, or future code change. Avoid relying on an unverified build for sensitive workflows.</p>
+        <p>The status indicator is a convenience label, not a security guarantee. Use your browser's Network tab to verify behavior.</p>
       </section>
 
       <section class="stat-card" aria-labelledby="crypto-title">

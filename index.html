@@ -64,20 +64,28 @@
           <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="20" y1="20" x2="16.2" y2="16.2"/></svg>
           <kbd id="cmdShortcutHint" aria-hidden="true">Ctrl+K</kbd>
         </button>
-        <div class="offline-badge" id="offlineStatusPill" title="Documents are processed in this browser. Offline use is available after application assets are cached.">
-          <span class="dot"></span>
-          <span id="offlineStatusText">Local</span>
+        <div class="offline-badge" id="statusPill" data-state="idle" role="status" aria-live="polite" title="Files are processed in your browser. See the Security page to verify.">
+          <span class="dot" aria-hidden="true"></span>
+          <span id="statusText">Local</span>
         </div>
 
         <!-- 1-Click Animated Theme Toggle (Defaults to Auto System) -->
         <button class="theme-toggle-btn" id="themeMenuBtn" type="button" aria-label="Toggle color theme" aria-pressed="false" title="Toggle Light / Dark Mode">
           <span class="theme-trigger-icon" id="activeThemeIcon"></span>
         </button>
+        <button class="festive-theme-toggle" id="festiveThemeToggle" type="button" aria-label="Festive theme: On" aria-pressed="true" title="Festive theme: On">
+          <span aria-hidden="true">✨</span>
+          <span class="festive-theme-label" id="festiveThemeLabel">Festive theme: On</span>
+        </button>
 
         <button class="action-chip accent" id="pwaInstallBtn" type="button" hidden>+ Install App</button>
       </div>
     </div>
   </header>
+  <aside class="greeting-banner" id="greetingBanner" role="status" aria-live="polite" aria-label="Seasonal greeting" hidden>
+    <span id="greetingText"></span>
+    <button class="greeting-dismiss" id="greetingDismissBtn" type="button" aria-label="Dismiss greeting">&times;</button>
+  </aside>
 
   <!-- VIEW 1: Tool Hub Landing Screen -->
   <main class="hub-view container view-animate" id="hubView">
@@ -97,7 +105,7 @@
         <div class="hub-dropzone-icon" aria-hidden="true">
           <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><polyline points="9 15 12 12 15 15"/></svg>
         </div>
-        <h2>Open PDF, Office, or Image locally — zero cloud uploads</h2>
+        <h2>Open PDF, Office, or Image locally</h2>
         <p>Drop files anywhere here to open directly in browser memory with WebAssembly.</p>
         <div class="hub-dropzone-actions">
           <label class="hub-open-btn" id="hubOpenFileBtn" for="primaryFileInput">+ Open File</label>

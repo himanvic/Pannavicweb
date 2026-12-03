@@ -31,3 +31,6 @@ The local AES-256 PDF engine is QPDF WebAssembly 12.4.2, bundled from `@mssio/qp
 - Redaction exports rasterize at 200 DPI, reject pages that exceed browser canvas guardrails, and verify that no text remains extractable before offering a download.
 - `/security` documents the local-processing model and a reproducible privacy verification procedure. `/compatibility` separates automated checks from external PDF-reader validation that still requires real devices.
 - QPDF and PDF.js execute their core PDF/WASM processing in workers. Canvas image encoding now uses a same-origin OffscreenCanvas worker when supported, with an explicit browser-native fallback; multi-page rendering and compression loops process one page/candidate at a time.
+
+## Seasonal greetings
+Add a fixed-date greeting by updating the local-date schedule in `app.js`, adding light and dark scoped colors in `styles.css`, and covering its date boundaries in `tests/security.spec.js`. Keep viewer, status, and error colors outside the seasonal rules; date-varying events need their exact dates maintained explicitly.
