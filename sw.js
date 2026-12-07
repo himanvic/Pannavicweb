@@ -1,8 +1,9 @@
-const CACHE_NAME = "pannavicweb-offline-v74";
+const CACHE_NAME = "pannavicweb-offline-v79";
 const PRECACHE_ASSETS = [
   "./",
   "./styles.css",
   "./app.js",
+  "./ink-shape-recognition.js",
   "./image-worker.js",
   "./security.html",
   "./compatibility.html",
