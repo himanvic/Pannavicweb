@@ -1880,6 +1880,14 @@ select:focus-visible,
   white-space: nowrap;
 }
 
+.work-progress-pct {
+  color: var(--primary);
+  font-size: 12px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 .work-progress-local {
   margin-left: auto;
   color: var(--muted);
@@ -1903,6 +1911,142 @@ select:focus-visible,
   background: linear-gradient(90deg, var(--primary), #47c4b0, var(--primary));
   background-size: 200% 100%;
   animation: progressSweep 1.5s ease-in-out infinite;
+  transform-origin: left center;
+}
+
+.work-progress-track span.is-determinate {
+  width: 100%;
+  animation: none;
+  background: linear-gradient(90deg, var(--primary), #16a34a);
+  transition: transform 140ms ease-out;
+}
+
+/* Tactile Micro-Animations & Password Strength / Lock Visuals (GPU transform/opacity only) */
+.btn-primary:active,
+.btn-secondary:active,
+.chip-btn:active {
+  transform: scale(0.98);
+}
+
+.drop-card.drag-over {
+  transform: scale(1.01);
+  border-color: var(--primary);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--primary) 16%, transparent);
+}
+
+.tool-result-card {
+  animation: resultPopIn 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes resultPopIn {
+  from { opacity: 0; transform: translateY(10px) scale(0.985); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.vault-lock-hero {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  margin-bottom: 12px;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
+  transition: border-color 220ms ease, background 220ms ease;
+}
+
+.vault-lock-hero.is-locked {
+  border-color: color-mix(in srgb, var(--green) 45%, var(--border));
+}
+
+.vault-lock-hero.is-busy svg {
+  animation: vaultPulse 900ms ease-in-out infinite;
+}
+
+.vault-lock-hero.is-shake,
+.pw-modal-card.is-shake {
+  animation: vaultShake 360ms ease-in-out;
+}
+
+.vault-shackle {
+  transition: transform 280ms cubic-bezier(0.34, 1.56, 0.64, 1);
+  transform-origin: 12px 11px;
+}
+
+.vault-lock-hero.is-unlocked .vault-shackle {
+  transform: translateY(-2.5px) rotate(-14deg);
+}
+
+@keyframes vaultPulse {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.08); opacity: 0.82; }
+}
+
+@keyframes vaultShake {
+  0%, 100% { transform: translateX(0); }
+  22% { transform: translateX(-6px); }
+  45% { transform: translateX(6px); }
+  70% { transform: translateX(-4px); }
+  88% { transform: translateX(3px); }
+}
+
+.pw-input-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.pw-input-wrap input {
+  flex: 1;
+}
+
+.pw-meter-wrap {
+  margin-top: 8px;
+}
+
+.pw-meter-track {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 5px;
+  height: 6px;
+  margin-bottom: 6px;
+}
+
+.pw-meter-seg {
+  border-radius: 999px;
+  background: var(--border);
+  transition: background 180ms ease, transform 180ms ease;
+}
+
+.pw-meter-meta {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11.5px;
+  font-weight: 700;
+  margin-bottom: 6px;
+}
+
+.pw-cond-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px 10px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.pw-cond-item.is-met {
+  color: var(--green);
+  font-weight: 650;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tool-result-card,
+  .vault-lock-hero.is-busy svg,
+  .vault-lock-hero.is-shake,
+  .pw-modal-card.is-shake {
+    animation: none !important;
+  }
 }
 
 .update-notice {
@@ -4274,29 +4418,7 @@ html[data-theme="dark"][data-festive-theme="republic"] {
 }
 
 .festive-theme-toggle {
-  min-height: 32px;
-  padding: 0 9px;
-  border: 1px solid var(--border);
-  border-radius: 9px;
-  background: var(--surface-solid);
-  color: var(--text);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  font: inherit;
-  font-size: 11px;
-  font-weight: 700;
-  white-space: nowrap;
-  cursor: pointer;
-}
-.festive-theme-toggle:hover,
-.festive-theme-toggle[aria-pressed="true"] {
-  border-color: var(--festive-accent, var(--primary));
-}
-.festive-theme-toggle > span:first-child {
-  font-size: 13px;
-  line-height: 1;
+  display: none !important;
 }
 
 .greeting-banner {

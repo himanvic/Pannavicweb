@@ -73,9 +73,9 @@
         <button class="theme-toggle-btn" id="themeMenuBtn" type="button" aria-label="Toggle color theme" aria-pressed="false" title="Toggle Light / Dark Mode">
           <span class="theme-trigger-icon" id="activeThemeIcon"></span>
         </button>
-        <button class="festive-theme-toggle" id="festiveThemeToggle" type="button" aria-label="Festive theme: On" aria-pressed="true" title="Festive theme: On">
+        <button class="festive-theme-toggle" id="festiveThemeToggle" type="button" aria-label="Festive theme" hidden>
           <span aria-hidden="true">✨</span>
-          <span class="festive-theme-label" id="festiveThemeLabel">Festive theme: On</span>
+          <span class="festive-theme-label" id="festiveThemeLabel">Festive theme</span>
         </button>
 
         <button class="action-chip accent" id="pwaInstallBtn" type="button" hidden>+ Install App</button>
@@ -109,6 +109,7 @@
         <p>Drop files anywhere here to open directly in browser memory with WebAssembly.</p>
         <div class="hub-dropzone-actions">
           <label class="hub-open-btn" id="hubOpenFileBtn" for="primaryFileInput">+ Open File</label>
+          <button class="btn-sample" id="hubBlankPadBtn" type="button">Blank Pen Pad</button>
           <button class="btn-sample" id="hubSampleBtn" type="button">Try Sample PDF</button>
         </div>
         <span class="hub-dropzone-formats">PDF &bull; DOCX &bull; XLSX &bull; PPTX &bull; PNG &bull; HEIC</span>
@@ -273,9 +274,11 @@
       <div class="work-progress-copy">
         <span class="work-progress-indicator" aria-hidden="true"></span>
         <span class="work-progress-label" id="workProgressLabel">Working locally...</span>
+        <span class="work-progress-pct" id="workProgressPct" hidden>0%</span>
         <span class="work-progress-local">On this device</span>
+        <button class="chip-btn" id="workProgressCancelBtn" type="button" style="padding:3px 10px;font-size:11px;">Cancel</button>
       </div>
-      <div class="work-progress-track" aria-hidden="true"><span></span></div>
+      <div class="work-progress-track" aria-hidden="true"><span id="workProgressFill"></span></div>
     </div>
 
     <div class="studio-columns empty-mode" id="studioColumns">
@@ -433,6 +436,7 @@
     </div>
   </div>
 
+  <script src="ink-shape-recognition.js"></script>
   <script type="module" src="app.js"></script>
 </body>
 </html>

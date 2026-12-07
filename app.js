@@ -243,8 +243,6 @@ const festivePreviewTheme = new URLSearchParams(location.search).get("theme");
 const requestedPreviewTheme = FESTIVE_THEME_NAMES.has(festivePreviewTheme)
   ? festivePreviewTheme
   : null;
-let festiveThemeEnabled =
-  getStoredPreference("sessionStorage", "pannavic_festive_theme") !== "off";
 let greetingDismissed =
   getStoredPreference("sessionStorage", "pannavic_greeting_dismissed") === "1";
 
@@ -308,14 +306,12 @@ function getScheduledFestiveTheme(date) {
 
 function applyFestiveTheme() {
   const date = getLocalDate();
-  const activeTheme = festiveThemeEnabled
-    ? requestedPreviewTheme
-      ? {
-          name: requestedPreviewTheme,
-          greeting: getGreetingForTheme(requestedPreviewTheme, date),
-        }
-      : getScheduledFestiveTheme(date)
-    : null;
+  const activeTheme = requestedPreviewTheme
+    ? {
+        name: requestedPreviewTheme,
+        greeting: getGreetingForTheme(requestedPreviewTheme, date),
+      }
+    : getScheduledFestiveTheme(date);
 
   if (activeTheme) {
     root.setAttribute("data-festive-theme", activeTheme.name);
@@ -326,22 +322,10 @@ function applyFestiveTheme() {
     greetingBanner.hidden = true;
   }
 
-  const label = `Festive theme: ${festiveThemeEnabled ? "On" : "Off"}`;
-  festiveThemeToggle.setAttribute("aria-pressed", String(festiveThemeEnabled));
-  festiveThemeToggle.setAttribute("aria-label", label);
-  festiveThemeToggle.title = label;
-  festiveThemeLabel.textContent = label;
+  if (festiveThemeToggle) {
+    festiveThemeToggle.hidden = true;
+  }
 }
-
-festiveThemeToggle?.addEventListener("click", () => {
-  festiveThemeEnabled = !festiveThemeEnabled;
-  setStoredPreference(
-    "sessionStorage",
-    "pannavic_festive_theme",
-    festiveThemeEnabled ? "on" : "off",
-  );
-  applyFestiveTheme();
-});
 
 greetingDismissBtn?.addEventListener("click", () => {
   greetingDismissed = true;
@@ -687,6 +671,21 @@ function scrollToViewStart() {
   window.scrollTo({ top: 0, behavior });
 }
 
+function syncToolUrlAndTitle(toolKey) {
+  try {
+    const title = toolKey && TOOL_META[toolKey]
+      ? `${TOOL_META[toolKey].title} — Pannavic Web`
+      : "Pannavic Web — Offline PDF & Document Studio";
+    document.title = title;
+    const url = new URL(window.location.href);
+    if (toolKey && TOOL_META[toolKey]) url.searchParams.set("tool", toolKey);
+    else url.searchParams.delete("tool");
+    if (url.href !== window.location.href) {
+      history.replaceState(null, "", url.pathname + url.search + url.hash);
+    }
+  } catch {}
+}
+
 function openHub() {
   resetWorkspaceSession();
   if (hubView) {
@@ -698,6 +697,7 @@ function openHub() {
   if (studioView) studioView.hidden = true;
   syncNavPills("hub");
   syncReaderImmersive();
+  syncToolUrlAndTitle(null);
   scrollToViewStart();
 }
 
@@ -728,6 +728,7 @@ function openTool(toolKey, options = {}) {
   }
   syncNavPills("studio");
   syncReaderImmersive();
+  syncToolUrlAndTitle(toolKey);
   renderCurrentTool();
   scrollToViewStart();
 }
@@ -880,6 +881,12 @@ const state = {
   readerTextOut: "",
   convertOutFormat: "jpg",
   targetKb: 200,
+  targetUnit: "KB",
+  compressCropPreset: "none",
+  readerShapeAssist: true,
+  readerRedoStrokes: {},
+  compareDiffSlider: false,
+  compareSliderPct: 50,
   printMode: "invert",
   idFront: null,
   idBack: null,
@@ -914,6 +921,12 @@ const toolHeading = document.getElementById("toolHeading");
 const actionStatus = document.getElementById("actionStatus");
 const workProgress = document.getElementById("workProgress");
 const workProgressLabel = document.getElementById("workProgressLabel");
+const workProgressPct = document.getElementById("workProgressPct");
+const workProgressFill = document.getElementById("workProgressFill");
+document.getElementById("workProgressCancelBtn")?.addEventListener("click", () => {
+  state.cancelRequested = true;
+  setStatus("Cancelling current operation...");
+});
 const primaryInput = document.getElementById("primaryFileInput");
 const primaryDropZone = document.getElementById("primaryDropZone");
 const dropTitle = document.getElementById("dropTitle");
@@ -935,18 +948,51 @@ function showToast(msg, tone = "info") {
   }, 3000);
 }
 
-function setStatus(msg) {
+let lastProgressPaintMs = 0;
+function setStatus(msg, explicitPct = null) {
   if (actionStatus) actionStatus.textContent = msg;
   const isBusy =
-    /^(Reading \d+ file|Preparing Apple file|Running offline binary search|Rendering (?:reader )?page|Compressing \(|Filtering page|Flattening redacted page|Assembling merged PDF|Converting .+ to PDF locally|Converting .+ slides to PDF locally|Saving marked PDF offline|Encrypting PDF|Unlocking PDF|Wrapping photo|Creating self-opening|Indexing presentation)/i.test(
+    /^(Reading \d+ file|Queued \d+ pages|Preparing Apple file|Running offline|Compressing |Filtering page|Flattening (?:redacted|PDF) page|Assembling |Converting |Saving marked PDF|Encrypting PDF|Unlocking PDF|Purging incremental|Wrapping photo|Creating self-opening|Indexing presentation|File \d+\/\d+)/i.test(
       msg,
     );
   if (workProgress) workProgress.hidden = !isBusy;
-  if (workProgressLabel && isBusy) workProgressLabel.textContent = msg;
   if (studioView) studioView.setAttribute("aria-busy", String(isBusy));
+  if (isBusy) {
+    const now = typeof performance !== "undefined" ? performance.now() : Date.now();
+    if (now - lastProgressPaintMs >= 65 || explicitPct !== null || !workProgressFill?.classList.contains("is-determinate")) {
+      lastProgressPaintMs = now;
+      if (workProgressLabel) workProgressLabel.textContent = msg;
+      let pct = typeof explicitPct === "number" ? explicitPct : null;
+      if (pct === null) {
+        const m = /(\d+)\s*\/\s*(\d+)/.exec(msg);
+        if (m) {
+          const cur = Number(m[1]), tot = Number(m[2]);
+          if (tot > 0 && cur >= 0 && cur <= tot) pct = Math.round((cur / tot) * 100);
+        } else {
+          const pm = /(\d{1,3})\s*%/.exec(msg);
+          if (pm) pct = Math.min(100, Number(pm[1]));
+        }
+      }
+      if (pct !== null && workProgressFill && workProgressPct) {
+        const clamped = Math.max(2, Math.min(100, pct));
+        workProgressFill.classList.add("is-determinate");
+        workProgressFill.style.transform = `scaleX(${(clamped / 100).toFixed(3)})`;
+        workProgressPct.hidden = false;
+        workProgressPct.textContent = `${clamped}%`;
+      } else if (workProgressFill && workProgressPct) {
+        workProgressFill.classList.remove("is-determinate");
+        workProgressFill.style.transform = "";
+        workProgressPct.hidden = true;
+      }
+    }
+  } else if (workProgressFill && workProgressPct) {
+    workProgressFill.classList.remove("is-determinate");
+    workProgressFill.style.transform = "";
+    workProgressPct.hidden = true;
+  }
   if (!isBusy && /^(Saved|Exported|Encrypted|Unlocked|All files cleared|Copied|Loaded \d+ total|Download cancelled)/i.test(msg)) {
     showToast(msg, "success");
-  } else if (!isBusy && /^(Blocked|Unable|Password required|Invalid)/i.test(msg)) {
+  } else if (!isBusy && /^(Blocked|Unable|Password required|Invalid|Incorrect)/i.test(msg)) {
     showToast(msg, "error");
   }
 }
@@ -1058,6 +1104,9 @@ function fmtSize(bytes) {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
+let lastExportedShareBlob = null;
+let lastExportedShareName = "";
+
 function showToolResult({
   title,
   message,
@@ -1071,6 +1120,23 @@ function showToolResult({
 }) {
   const targetMet = targetBytes === null || size <= targetBytes;
   const warning = !targetMet;
+  let canShareFile = false;
+  let shareFileObj = null;
+  if (
+    lastExportedShareBlob &&
+    typeof navigator !== "undefined" &&
+    typeof navigator.share === "function" &&
+    typeof navigator.canShare === "function"
+  ) {
+    try {
+      shareFileObj = new File([lastExportedShareBlob], filename || lastExportedShareName || "document", {
+        type: lastExportedShareBlob.type || "application/octet-stream",
+      });
+      canShareFile = navigator.canShare({ files: [shareFileObj] });
+    } catch {
+      canShareFile = false;
+    }
+  }
   workspaceStage.innerHTML = `
     <section class="tool-result-card ${warning ? "is-warning" : "is-success"}" aria-live="polite">
       <span class="tool-result-eyebrow">${warning ? "BEST RESULT" : "EXPORT READY"}</span>
@@ -1091,8 +1157,18 @@ function showToolResult({
         ${details ? `<div><span>Details</span><strong>${escapeHtml(details)}</strong></div>` : ""}
       </div>
       <p class="tool-result-download">Your browser has been asked to download this file.</p>
-      ${onBack ? `<button class="btn-secondary tool-result-back" id="toolResultBackBtn" type="button">${escapeHtml(backLabel || "Back to editing")}</button>` : ""}
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        ${canShareFile ? `<button class="btn-secondary" id="toolResultShareBtn" type="button">Share File</button>` : ""}
+        ${onBack ? `<button class="btn-secondary tool-result-back" id="toolResultBackBtn" type="button">${escapeHtml(backLabel || "Back to editing")}</button>` : ""}
+      </div>
     </section>`;
+  if (canShareFile && shareFileObj) {
+    document.getElementById("toolResultShareBtn")?.addEventListener("click", async () => {
+      try {
+        await navigator.share({ title: filename, files: [shareFileObj] });
+      } catch {}
+    });
+  }
   if (onBack)
     document
       .getElementById("toolResultBackBtn")
@@ -1155,6 +1231,14 @@ function askPdfPasswordModal(fileName, wrongAttempt = false) {
   }
   const previousFocus = document.activeElement;
   modal.hidden = false;
+  const modalCard = modal.querySelector(".pw-modal-card");
+  if (modalCard) {
+    modalCard.classList.remove("is-shake");
+    if (wrongAttempt) {
+      void modalCard.offsetWidth;
+      modalCard.classList.add("is-shake");
+    }
+  }
   setTimeout(() => inputEl.focus(), 20);
 
   return new Promise((resolve) => {
@@ -1391,6 +1475,8 @@ function triggerDownload(
     bytesOrBlob instanceof Blob
       ? bytesOrBlob
       : new Blob([bytesOrBlob], { type: mime });
+  lastExportedShareBlob = blob;
+  lastExportedShareName = filename;
   if (skipPrompt) {
     performDirectDownload(blob, filename);
     return;
@@ -3260,6 +3346,11 @@ async function processIncomingFiles(fileList) {
 
   if (state.tool === "organize") {
     const thumbScale = state.lowRam ? 0.24 : 0.35;
+    const placeholderThumb =
+      "data:image/svg+xml," +
+      encodeURIComponent(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="140" height="198" viewBox="0 0 140 198"><rect width="140" height="198" rx="8" fill="#f1f5f9"/><rect x="18" y="26" width="104" height="12" rx="4" fill="#cbd5e1"/><rect x="18" y="48" width="84" height="10" rx="4" fill="#e2e8f0"/><rect x="18" y="66" width="96" height="10" rx="4" fill="#e2e8f0"/></svg>',
+      );
     for (const f of arr) {
       const bytes = new Uint8Array(await f.arrayBuffer());
       try {
@@ -3288,25 +3379,45 @@ async function processIncomingFiles(fileList) {
           state.files.pop();
           continue;
         }
+        const lazyMode =
+          pdfDoc.numPages > 40 || state.orgPages.length + pdfDoc.numPages > 60;
         for (let p = 1; p <= pdfDoc.numPages; p++) {
           if (state.cancelRequested) break;
-          const page = await pdfDoc.getPage(p);
-          const vp = page.getViewport({ scale: thumbScale });
-          const c = document.createElement("canvas");
-          c.width = vp.width;
-          c.height = vp.height;
-          await page.render({ canvasContext: c.getContext("2d"), viewport: vp })
-            .promise;
-          state.orgPages.push({
-            kind: "pdf",
-            fileIdx: fIdx,
-            pageIdx: p - 1,
-            rotate: 0,
-            thumbUrl: c.toDataURL("image/jpeg", 0.68),
-            label: `${f.name} · P${p}`,
-          });
-          freeCanvas(c);
-          await yieldUi();
+          if (lazyMode) {
+            state.orgPages.push({
+              kind: "pdf",
+              fileIdx: fIdx,
+              pageIdx: p - 1,
+              rotate: 0,
+              thumbUrl: placeholderThumb,
+              pendingThumb: true,
+              label: `${f.name} · P${p}`,
+            });
+            if (p % 100 === 0) {
+              setStatus(`Queued ${state.orgPages.length} pages locally...`);
+              await yieldUi();
+            }
+          } else {
+            const page = await pdfDoc.getPage(p);
+            const vp = page.getViewport({ scale: thumbScale });
+            const c = document.createElement("canvas");
+            c.width = vp.width;
+            c.height = vp.height;
+            await page.render({ canvasContext: c.getContext("2d"), viewport: vp })
+              .promise;
+            state.orgPages.push({
+              kind: "pdf",
+              fileIdx: fIdx,
+              pageIdx: p - 1,
+              rotate: 0,
+              thumbUrl: c.toDataURL("image/jpeg", 0.68),
+              pendingThumb: false,
+              label: `${f.name} · P${p}`,
+            });
+            freeCanvas(c);
+            page.cleanup();
+            if (p % 10 === 0) await yieldUi();
+          }
         }
       } else if (f.type.startsWith("image/")) {
         const imgObj = await fileToImage(f);
@@ -3316,6 +3427,7 @@ async function processIncomingFiles(fileList) {
           pageIdx: 0,
           rotate: 0,
           thumbUrl: imgObj.url,
+          pendingThumb: false,
           label: f.name,
         });
       }
@@ -3325,9 +3437,17 @@ async function processIncomingFiles(fileList) {
     return;
   }
 
-  if (state.tool === "convert") {
+  if (state.tool === "convert" || state.tool === "compress") {
     state.files = [];
     for (const f of arr) {
+      const lower = f.name.toLowerCase();
+      const isPdfFile = f.type === "application/pdf" || lower.endsWith(".pdf");
+      const isImgFile =
+        f.type.startsWith("image/") || /\.(png|jpe?g|webp|gif|bmp)$/i.test(lower);
+      if (state.tool === "compress" && !isPdfFile && !isImgFile) {
+        setStatus("Target-KB Compress accepts PDF or Image files.");
+        return STATUS_CANCELLED;
+      }
       const b = new Uint8Array(await f.arrayBuffer());
       try {
         assertSafeDocumentBytes(b, f.name);
@@ -3338,7 +3458,11 @@ async function processIncomingFiles(fileList) {
       }
       state.files.push({ name: f.name, bytes: b, type: f.type });
     }
-    setStatus(`Loaded ${state.files.length} file(s) for conversion.`);
+    setStatus(
+      state.tool === "compress"
+        ? `Loaded ${state.files.length} file(s) for compression.`
+        : `Loaded ${state.files.length} file(s) for conversion.`,
+    );
     await renderCurrentTool();
     return;
   }
@@ -4142,6 +4266,7 @@ async function renderReader() {
               <button class="folio-more-item" id="rdFindToggle" type="button" role="menuitem">Find in PDF (Ctrl+F)</button>
               <button class="folio-more-item" id="rdRotateBtn" type="button" role="menuitem">Rotate 90&deg; (${state.readerRotate}&deg;)</button>
               <button class="folio-more-item" id="folioExportPngBtn" type="button" role="menuitem">Save Page ${state.readerPage} as PNG</button>
+              <button class="folio-more-item" id="rdSpeakBtn" type="button" role="menuitem">Read Page Aloud (Speech)</button>
               <button class="folio-more-item" id="folioOcrBtn" type="button" role="menuitem">Make Searchable PDF (OCR)</button>
               <button class="folio-more-item" id="folioForensicSaveBtn" type="button" role="menuitem">Forensic Clean Save (Purge Metadata)</button>
               <div class="folio-more-sep" aria-hidden="true"></div>
@@ -4172,6 +4297,8 @@ async function renderReader() {
         <div class="reader-style-bar folio-subbar" aria-label="Signature stamp pad">
           <span style="font-size:12px;font-weight:700;color:var(--muted);">Draw signature below, then click anywhere on the PDF page to stamp:</span>
           <canvas class="sig-pad-canvas" id="rdSigPad" width="380" height="110"></canvas>
+          <button class="chip-btn" id="rdSigSave" type="button">Save Stamp</button>
+          <button class="chip-btn" id="rdSigLoad" type="button">Load Saved</button>
           <button class="chip-btn" id="rdSigClear" type="button">Clear Pad</button>
         </div>
       ` : ""}
@@ -4209,8 +4336,14 @@ async function renderReader() {
             <button class="folio-tool-btn" id="extractPageTxtBtn" type="button" title="Extract Text / Offline OCR" aria-label="Extract text">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>
             </button>
+            <button class="folio-tool-btn ${state.readerShapeAssist ? "active" : ""}" aria-pressed="${state.readerShapeAssist}" id="rdShapeAssistBtn" type="button" title="Smart Shape Snap" aria-label="Smart shape snap">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 3 21 19 3 19"/></svg>
+            </button>
             <button class="folio-tool-btn" id="undoInkBtn" type="button" title="Undo (Ctrl+Z)" aria-label="Undo">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/></svg>
+            </button>
+            <button class="folio-tool-btn" id="redoInkBtn" type="button" title="Redo (Ctrl+Y)" aria-label="Redo">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 7v6h-6"/><path d="M3 17a9 9 0 0 1 9-9 9 9 0 0 1 6 2.3L21 13"/></svg>
             </button>
             <button class="folio-tool-btn danger" id="clearInkBtn" type="button" title="Clear Markings" aria-label="Clear markings">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>
@@ -4458,11 +4591,60 @@ async function renderReader() {
         drawingSig = false;
         state.readerSigUrl = sigPad.toDataURL("image/png");
       });
+      document.getElementById("rdSigSave")?.addEventListener("click", () => {
+        const url = state.readerSigUrl || sigPad.toDataURL("image/png");
+        state.readerSigUrl = url;
+        setStoredPreference("localStorage", "pannavic_saved_signature_v1", url);
+        showToast("Signature saved locally in this browser.", "success");
+      });
+      const loadSavedSig = (quiet = false) => {
+        const saved = getStoredPreference("localStorage", "pannavic_saved_signature_v1");
+        if (!saved) {
+          if (!quiet) showToast("No saved signature yet. Draw and click Save Stamp.", "info");
+          return;
+        }
+        const img = new Image();
+        img.onload = () => {
+          sctx.clearRect(0, 0, sigPad.width, sigPad.height);
+          sctx.drawImage(img, 0, 0, sigPad.width, sigPad.height);
+          state.readerSigUrl = saved;
+          if (!quiet) showToast("Loaded saved signature stamp.", "success");
+        };
+        img.src = saved;
+      };
+      document.getElementById("rdSigLoad")?.addEventListener("click", () => loadSavedSig(false));
+      if (!state.readerSigUrl) loadSavedSig(true);
       document.getElementById("rdSigClear")?.addEventListener("click", () => {
         sctx.clearRect(0, 0, sigPad.width, sigPad.height);
         state.readerSigUrl = "";
       });
     }
+
+    document.getElementById("rdShapeAssistBtn")?.addEventListener("click", () => {
+      state.readerShapeAssist = !state.readerShapeAssist;
+      renderReader();
+      showToast(`Smart Shape Snap ${state.readerShapeAssist ? "ON" : "OFF"}.`, "info");
+    });
+    document.getElementById("rdSpeakBtn")?.addEventListener("click", async () => {
+      if (!("speechSynthesis" in window)) {
+        showToast("Speech synthesis is not supported in this browser.", "info");
+        return;
+      }
+      if (window.speechSynthesis.speaking) {
+        window.speechSynthesis.cancel();
+        showToast("Stopped reading aloud.", "info");
+        return;
+      }
+      try {
+        const pObj = await pdfDoc.getPage(state.readerPage);
+        const tc = await pObj.getTextContent();
+        const txt = (tc.items || []).map((it) => it.str || "").join(" ").replace(/\s+/g, " ").trim();
+        if (!txt) { showToast("No selectable text on this page. Run OCR first.", "info"); return; }
+        const utter = new SpeechSynthesisUtterance(txt);
+        window.speechSynthesis.speak(utter);
+        showToast(`Reading page ${state.readerPage} aloud...`, "info");
+      } catch {}
+    });
 
     document.getElementById("rdFitBtn")?.addEventListener("click", () => {
       state.readerFitMode = state.readerFitMode === "page" ? "width" : "page";
@@ -4481,13 +4663,25 @@ async function renderReader() {
         repaintReaderCanvas();
         setStatus(`Undid last text note on Page ${state.readerPage}.`);
       } else if (strokes?.length) {
-        strokes.pop();
+        const popped = strokes.pop();
+        state.readerRedoStrokes[state.readerPage] = state.readerRedoStrokes[state.readerPage] || [];
+        state.readerRedoStrokes[state.readerPage].push(popped);
         repaintReaderCanvas();
         setStatus(`Undid last stroke on Page ${state.readerPage}.`);
       } else if (texts?.length) {
         texts.pop();
         repaintReaderCanvas();
         setStatus(`Undid last text note on Page ${state.readerPage}.`);
+      }
+    });
+    document.getElementById("redoInkBtn")?.addEventListener("click", () => {
+      const redoList = state.readerRedoStrokes?.[state.readerPage];
+      if (redoList?.length) {
+        const restored = redoList.pop();
+        state.readerStrokes[state.readerPage] = state.readerStrokes[state.readerPage] || [];
+        state.readerStrokes[state.readerPage].push(restored);
+        repaintReaderCanvas();
+        setStatus(`Redid stroke on Page ${state.readerPage}.`);
       }
     });
     workspaceStage.querySelectorAll("[data-ink-swatch]").forEach((btn) => {
@@ -4644,9 +4838,22 @@ async function renderReader() {
       panStart = null;
       isErasing = false;
       if (activeStroke && activeStroke.pts.length > 1) {
+        if (
+          state.readerShapeAssist &&
+          activeStroke.mode === "draw" &&
+          window.VyuharaInkShapeRecognition?.recognizeShape
+        ) {
+          const snapped = window.VyuharaInkShapeRecognition.recognizeShape(activeStroke.pts);
+          if (snapped?.points?.length > 1) {
+            activeStroke.pts = snapped.points;
+          }
+        }
         state.readerStrokes[state.readerPage] =
           state.readerStrokes[state.readerPage] || [];
         state.readerStrokes[state.readerPage].push(activeStroke);
+        if (state.readerRedoStrokes) {
+          state.readerRedoStrokes[state.readerPage] = [];
+        }
       }
       activeStroke = null;
       repaintReaderCanvas();
@@ -4942,6 +5149,16 @@ async function renderReader() {
           }
         }
         document.getElementById("folioBackBtn")?.addEventListener("click", openHub);
+      document.getElementById("folioSpeakTextBtn")?.addEventListener("click", () => {
+        if (!("speechSynthesis" in window)) return;
+        if (window.speechSynthesis.speaking) {
+          window.speechSynthesis.cancel();
+          showToast("Stopped reading aloud.", "info");
+          return;
+        }
+        window.speechSynthesis.speak(new SpeechSynthesisUtterance(displayText.slice(0, 12000)));
+        showToast("Reading document aloud...", "info");
+      });
         document.getElementById("docxRailToggle")?.addEventListener("click", () => {
           docxRailOpen = !docxRailOpen;
           state.readerDrawerOpen = docxRailOpen;
@@ -5113,6 +5330,16 @@ async function renderReader() {
       };
 
       document.getElementById("folioBackBtn")?.addEventListener("click", openHub);
+      document.getElementById("folioSpeakTextBtn")?.addEventListener("click", () => {
+        if (!("speechSynthesis" in window)) return;
+        if (window.speechSynthesis.speaking) {
+          window.speechSynthesis.cancel();
+          showToast("Stopped reading aloud.", "info");
+          return;
+        }
+        window.speechSynthesis.speak(new SpeechSynthesisUtterance(displayText.slice(0, 12000)));
+        showToast("Reading document aloud...", "info");
+      });
       document.getElementById("pptxStripToggle")?.addEventListener("click", () => {
         state.readerDrawerOpen = !stripOpen;
         renderReader();
@@ -5359,6 +5586,16 @@ async function renderReader() {
           </div>
         </div>`;
       document.getElementById("folioBackBtn")?.addEventListener("click", openHub);
+      document.getElementById("folioSpeakTextBtn")?.addEventListener("click", () => {
+        if (!("speechSynthesis" in window)) return;
+        if (window.speechSynthesis.speaking) {
+          window.speechSynthesis.cancel();
+          showToast("Stopped reading aloud.", "info");
+          return;
+        }
+        window.speechSynthesis.speak(new SpeechSynthesisUtterance(displayText.slice(0, 12000)));
+        showToast("Reading document aloud...", "info");
+      });
       const zoomIn = () => { state.readerZoom = Math.min(3.0, Number((state.readerZoom + 0.2).toFixed(2))); paintImg(); };
       const zoomOut = () => { state.readerZoom = Math.max(0.4, Number((state.readerZoom - 0.2).toFixed(2))); paintImg(); };
       const rotate = () => { state.readerRotate = (state.readerRotate + 90) % 360; paintImg(); };
@@ -5394,12 +5631,45 @@ async function renderReader() {
     }
     const mdHtml = lower.endsWith(".md")
       ? escapeHtml(rawText)
+          .replace(
+            /```mermaid\n([\s\S]*?)```/g,
+            '<div class="folio-mermaid-card" style="border:1px solid var(--border);border-radius:10px;padding:12px;margin:10px 0;background:var(--surface-alt);"><div style="font-size:11px;font-weight:700;color:var(--primary);margin-bottom:6px;">MERMAID DIAGRAM</div><pre style="margin:0;font-family:monospace;white-space:pre-wrap;">$1</pre></div>',
+          )
+          .replace(/```[\w-]*\n([\s\S]*?)```/g, '<pre class="folio-md-code"><code>$1</code></pre>')
+          .replace(
+            /\$\$([^$]+)\$\$/g,
+            '<div class="folio-math-block" style="font-family:Cambria Math,serif;font-style:italic;padding:8px 12px;margin:8px 0;border-left:3px solid var(--primary);background:var(--surface-alt);">$1</div>',
+          )
+          .replace(
+            /\$([^$\n]+)\$/g,
+            '<span class="folio-math-inline" style="font-family:Cambria Math,serif;font-style:italic;">$1</span>',
+          )
+          .replace(/((?:^\|.+\|\s*(?:\r?\n|$)){2,})/gm, (tbl) => {
+            const lines = tbl
+              .trim()
+              .split(/\r?\n/)
+              .filter((l) => !/^\|[\s:-]+\|$/.test(l.replace(/[^|\s:-]/g, "")));
+            if (!lines.length) return tbl;
+            const rowsHtml = lines
+              .map((line, ri) => {
+                const cells = line.replace(/^\||\|$/g, "").split("|").map((c) => c.trim());
+                const tag = ri === 0 ? "th" : "td";
+                return `<tr>${cells.map((c) => `<${tag}>${c}</${tag}>`).join("")}</tr>`;
+              })
+              .join("");
+            return `<table class="folio-grid-table" style="margin:10px 0;">${rowsHtml}</table>`;
+          })
           .replace(/^### (.+)$/gm, "<h3>$1</h3>")
           .replace(/^## (.+)$/gm, "<h2>$1</h2>")
           .replace(/^# (.+)$/gm, "<h1>$1</h1>")
+          .replace(/^&gt; (.+)$/gm, "<blockquote>$1</blockquote>")
+          .replace(/^- \[x\] (.+)$/gim, "<li>&#9745; $1</li>")
+          .replace(/^- \[ \] (.+)$/gim, "<li>&#9744; $1</li>")
+          .replace(/^- (.+)$/gm, "<li>$1</li>")
           .replace(/`([^`]+)`/g, "<code>$1</code>")
           .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
-          .replace(/^- (.+)$/gm, "<li>$1</li>")
+          .replace(/\*([^*]+)\*/g, "<em>$1</em>")
+          .replace(/~~([^~]+)~~/g, "<del>$1</del>")
           .replace(/\n{2,}/g, "<br/><br/>")
           .replace(/\n/g, "<br/>")
       : "";
@@ -5416,6 +5686,7 @@ async function renderReader() {
                  </div>`
               : "",
             rightHtml: `
+              <button class="folio-pill-action" id="folioSpeakTextBtn" type="button">Read Aloud</button>
               <button class="folio-pill-action" id="folioCopyTextBtn" type="button">Copy Text</button>
               <button class="folio-save-btn" id="folioTextExportPdfBtn" type="button">Export PDF</button>`,
           })}
@@ -5426,6 +5697,16 @@ async function renderReader() {
           </div>
         </div>`;
       document.getElementById("folioBackBtn")?.addEventListener("click", openHub);
+      document.getElementById("folioSpeakTextBtn")?.addEventListener("click", () => {
+        if (!("speechSynthesis" in window)) return;
+        if (window.speechSynthesis.speaking) {
+          window.speechSynthesis.cancel();
+          showToast("Stopped reading aloud.", "info");
+          return;
+        }
+        window.speechSynthesis.speak(new SpeechSynthesisUtterance(displayText.slice(0, 12000)));
+        showToast("Reading document aloud...", "info");
+      });
       workspaceStage.querySelectorAll("[data-txt-mode]").forEach((btn) => {
         btn.addEventListener("click", () => { textMode = btn.dataset.txtMode; paintText(); });
       });
@@ -5676,33 +5957,275 @@ async function renderConvert() {
     }));
 }
 
+// Zero-dependency uncompressed (STORE) PKZIP builder for instant offline batch ZIP downloads
+function crc32Bytes(u8) {
+  let crc = 0xffffffff;
+  for (let i = 0; i < u8.length; i++) {
+    crc ^= u8[i];
+    for (let j = 0; j < 8; j++) {
+      crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0);
+    }
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+function buildZipStore(entries) {
+  const te = new TextEncoder();
+  const localParts = [];
+  const centralParts = [];
+  let offset = 0;
+  for (const ent of entries) {
+    const nameBytes = te.encode(String(ent.name || "file.bin").replace(/^\/+/, ""));
+    const data = ent.bytes instanceof Uint8Array ? ent.bytes : new Uint8Array(ent.bytes);
+    const crc = crc32Bytes(data);
+
+    const lh = new Uint8Array(30 + nameBytes.length);
+    const lv = new DataView(lh.buffer);
+    lv.setUint32(0, 0x04034b50, true);
+    lv.setUint16(4, 20, true);
+    lv.setUint16(8, 0, true); // STORE
+    lv.setUint32(14, crc, true);
+    lv.setUint32(18, data.length, true);
+    lv.setUint32(22, data.length, true);
+    lv.setUint16(26, nameBytes.length, true);
+    lh.set(nameBytes, 30);
+    localParts.push(lh, data);
+
+    const ch = new Uint8Array(46 + nameBytes.length);
+    const cv = new DataView(ch.buffer);
+    cv.setUint32(0, 0x02014b50, true);
+    cv.setUint16(4, 20, true);
+    cv.setUint16(6, 20, true);
+    cv.setUint16(10, 0, true);
+    cv.setUint32(16, crc, true);
+    cv.setUint32(20, data.length, true);
+    cv.setUint32(24, data.length, true);
+    cv.setUint16(28, nameBytes.length, true);
+    cv.setUint32(42, offset, true);
+    ch.set(nameBytes, 46);
+    centralParts.push(ch);
+
+    offset += lh.length + data.length;
+  }
+
+  let cdSize = 0;
+  for (const c of centralParts) cdSize += c.length;
+  const eocd = new Uint8Array(22);
+  const ev = new DataView(eocd.buffer);
+  ev.setUint32(0, 0x06054b50, true);
+  ev.setUint16(8, entries.length, true);
+  ev.setUint16(10, entries.length, true);
+  ev.setUint32(12, cdSize, true);
+  ev.setUint32(16, offset, true);
+
+  const out = new Uint8Array(offset + cdSize + eocd.length);
+  let p = 0;
+  for (const part of localParts) { out.set(part, p); p += part.length; }
+  for (const part of centralParts) { out.set(part, p); p += part.length; }
+  out.set(eocd, p);
+  return out;
+}
+
 // ---------------- 1. Target-KB Compression ----------------
+async function compressSingleFileToTarget(fileRec, targetBytes, onProgress) {
+  const isPdfFile =
+    fileRec.type === "application/pdf" || fileRec.name.toLowerCase().endsWith(".pdf");
+  if (!isPdfFile) {
+    const url = URL.createObjectURL(new Blob([fileRec.bytes], { type: fileRec.type }));
+    const img = new Image();
+    await new Promise((res, reject) => {
+      img.onload = res;
+      img.onerror = () => {
+        URL.revokeObjectURL(url);
+        reject(new Error(`Unable to load "${fileRec.name}".`));
+      };
+      img.src = url;
+    });
+    const scales = [1.0, 0.85, 0.7, 0.55, 0.4];
+    let best = null;
+    let smallest = null;
+    const cropRatios = { passport: 35 / 45, visa: 1, signature: 7 / 3 };
+    const cropAspect = cropRatios[state.compressCropPreset] || null;
+    let sx = 0, sy = 0, sw = img.naturalWidth, sh = img.naturalHeight;
+    if (cropAspect && sw > 0 && sh > 0) {
+      const srcAspect = sw / sh;
+      if (srcAspect > cropAspect) {
+        sw = Math.round(sh * cropAspect);
+        sx = Math.round((img.naturalWidth - sw) / 2);
+      } else {
+        sh = Math.round(sw / cropAspect);
+        sy = Math.round((img.naturalHeight - sh) / 2);
+      }
+    }
+    for (const sc of scales) {
+      const c = document.createElement("canvas");
+      c.width = Math.max(200, Math.round(sw * sc));
+      c.height = Math.max(120, Math.round(sh * sc));
+      c.getContext("2d").drawImage(img, sx, sy, sw, sh, 0, 0, c.width, c.height);
+      const highOut = await canvasToBlobBytes(c, "image/jpeg", 0.98);
+      if (!smallest || highOut.length < smallest.length) smallest = highOut;
+      if (highOut.length <= targetBytes) {
+        best = highOut;
+        if (sc === 1.0 && highOut.length < targetBytes * 0.85) {
+          const maxOut = await canvasToBlobBytes(c, "image/jpeg", 1.0);
+          if (maxOut.length <= targetBytes && maxOut.length > best.length) best = maxOut;
+        }
+      } else {
+        let lo = 0.2, hi = 0.96;
+        for (let step = 0; step < 6; step++) {
+          const mid = (lo + hi) / 2;
+          const out = await canvasToBlobBytes(c, "image/jpeg", mid);
+          if (!smallest || out.length < smallest.length) smallest = out;
+          if (out.length <= targetBytes) { best = out; lo = mid; }
+          else hi = mid;
+        }
+      }
+      freeCanvas(c);
+      if (best && best.length <= targetBytes) break;
+      await yieldUi();
+    }
+    URL.revokeObjectURL(url);
+    return {
+      bytes: best || smallest || fileRec.bytes,
+      outputName: fileRec.name.replace(/\.[^.]+$/, "") + "_compressed.jpg",
+      mime: "image/jpeg",
+    };
+  }
+
+  const srcDoc = await getSharedPdfDoc(fileRec);
+  await ensurePdfLib();
+  let bestPdf = null;
+  let smallestPdf = null;
+  const isLargeBudget = targetBytes >= 1536 * 1024;
+  let scaleLow = isLargeBudget ? 0.8 : 0.45;
+  let scaleHigh = isLargeBudget ? (state.lowRam ? 1.3 : 1.65) : (state.lowRam ? 1.0 : 1.3);
+  let qualityLow = isLargeBudget ? 0.55 : 0.2;
+  let qualityHigh = 0.96;
+
+  for (let step = 1; step <= 5; step++) {
+    const scale = (scaleLow + scaleHigh) / 2;
+    const quality = (qualityLow + qualityHigh) / 2;
+    const jpegBuffers = [];
+    let saved = null;
+    try {
+      const outDoc = await PDFDocument.create();
+      for (let p = 1; p <= srcDoc.numPages; p++) {
+        if (state.cancelRequested) {
+          if (bestPdf && bestPdf !== smallestPdf) bestPdf.fill(0);
+          if (smallestPdf) smallestPdf.fill(0);
+          return null;
+        }
+        if (onProgress) onProgress(step, p, srcDoc.numPages, scale, quality);
+        const page = await srcDoc.getPage(p);
+        const baseViewport = page.getViewport({ scale: 1 });
+        const pixelLimit = state.lowRam ? 12_000_000 : 24_000_000;
+        const sideLimit = 8192;
+        const safeScale = Math.min(
+          scale,
+          Math.sqrt(pixelLimit / (baseViewport.width * baseViewport.height)),
+          sideLimit / Math.max(baseViewport.width, baseViewport.height),
+        );
+        const vp = page.getViewport({ scale: safeScale });
+        const c = document.createElement("canvas");
+        c.width = Math.ceil(vp.width);
+        c.height = Math.ceil(vp.height);
+        try {
+          await page.render({ canvasContext: c.getContext("2d"), viewport: vp }).promise;
+          const jpgBytes = await canvasToBlobBytes(c, "image/jpeg", quality);
+          jpegBuffers.push(jpgBytes);
+          const embedded = await outDoc.embedJpg(jpgBytes);
+          const newP = outDoc.addPage([baseViewport.width, baseViewport.height]);
+          newP.drawImage(embedded, { x: 0, y: 0, width: newP.getWidth(), height: newP.getHeight() });
+          await yieldUi();
+        } finally {
+          freeCanvas(c);
+          page.cleanup();
+        }
+      }
+      saved = await outDoc.save();
+    } finally {
+      for (const buffer of jpegBuffers) buffer.fill(0);
+    }
+
+    if (!smallestPdf || saved.length < smallestPdf.length) {
+      if (smallestPdf && smallestPdf !== bestPdf) smallestPdf.fill(0);
+      smallestPdf = saved;
+    }
+    if (saved.length <= targetBytes) {
+      if (bestPdf && bestPdf !== smallestPdf) bestPdf.fill(0);
+      bestPdf = saved;
+      scaleLow = scale;
+      qualityLow = quality;
+    } else {
+      scaleHigh = scale;
+      qualityHigh = quality;
+    }
+  }
+  const finalPdf = bestPdf || smallestPdf;
+  if (bestPdf && smallestPdf && bestPdf !== smallestPdf) smallestPdf.fill(0);
+  return {
+    bytes: finalPdf,
+    outputName: fileRec.name.replace(/\.pdf$/i, "") + "_compressed.pdf",
+    mime: "application/pdf",
+  };
+}
 async function renderCompress() {
   const f = state.files[0];
+  const isMbUnit = state.targetUnit === "MB";
+  const displayTargetVal = isMbUnit
+    ? Number((state.targetKb / 1024).toFixed(2))
+    : state.targetKb;
+  const formatTargetLabel = (kb) =>
+    kb >= 1024
+      ? `Under ${(kb / 1024).toFixed(kb % 1024 ? 1 : 0)} MB`
+      : `Under ${kb} KB`;
+
   inspectorBody.innerHTML = `
     <div class="grouped-panel">
       <span class="section-cap">TARGET SIZE</span>
-      <p class="control-hint">Choose the upload limit your form requires.</p>
+      <p class="control-hint">Choose the upload limit your form requires (KB or MB).</p>
       <div class="preset-row">
-        ${[20, 50, 200, 500, 1024]
+        ${[20, 50, 200, 500, 1024, 2048, 5120]
           .map(
             (kb) => `
           <button class="chip-btn ${state.targetKb === kb ? "active" : ""}" aria-pressed="${state.targetKb === kb}" data-kb="${kb}" type="button">
-            ${kb >= 1024 ? "1 MB" : kb === 20 ? "&lt; 20 KB Sig" : kb === 50 ? "&lt; 50 KB Photo" : `&lt; ${kb} KB`}
+            ${kb >= 1024 ? `${kb / 1024} MB` : kb === 20 ? "&lt; 20 KB Sig" : kb === 50 ? "&lt; 50 KB Photo" : `&lt; ${kb} KB`}
           </button>`,
           )
           .join("")}
       </div>
       <div class="field-group custom-target-field">
-        <label for="customKbInput">Or enter a custom limit (KB)</label>
-        <input id="customKbInput" type="number" min="10" max="15000" value="${state.targetKb}" />
+        <label for="customKbInput">Or enter a custom limit</label>
+        <div style="display:flex;gap:8px;align-items:center;">
+          <input id="customKbInput" type="number" min="${isMbUnit ? "0.1" : "10"}" max="${isMbUnit ? "50" : "51200"}" step="${isMbUnit ? "0.5" : "10"}" value="${displayTargetVal}" style="flex:1;" />
+          <select id="customTargetUnit" aria-label="Target size unit" style="width:76px;padding:8px;border-radius:10px;border:1px solid var(--border);background:var(--surface-solid);color:var(--text);font-weight:700;">
+            <option value="KB" ${!isMbUnit ? "selected" : ""}>KB</option>
+            <option value="MB" ${isMbUnit ? "selected" : ""}>MB</option>
+          </select>
+        </div>
+      </div>
+      <div class="field-group" style="margin-top:8px;">
+        <span class="section-cap" style="display:block;margin-bottom:4px;">EXAM &amp; FORM CROP (IMAGES)</span>
+        <div class="preset-row">
+          ${[
+            ["none", "Original Ratio"],
+            ["passport", "Passport 35×45"],
+            ["visa", "Visa 2×2\""],
+            ["signature", "Signature Box"],
+          ]
+            .map(
+              ([id, lbl]) => `
+            <button class="chip-btn ${state.compressCropPreset === id ? "active" : ""}" data-crop-preset="${id}" type="button">${lbl}</button>`,
+            )
+            .join("")}
+        </div>
       </div>
     </div>
     <div class="stat-card compression-file-summary tool-file-summary">
       <span class="section-cap">YOUR FILE${state.files.length > 1 ? `S (${state.files.length})` : ""}</span>
       <div class="stat-row"><span>Name</span><strong>${f ? escapeHtml(state.files.length > 1 ? `${f.name} + ${state.files.length - 1} more` : f.name) : "No file selected"}</strong></div>
       <div class="stat-row"><span>Current size</span><strong>${f ? fmtSize(state.files.reduce((s, x) => s + x.bytes.length, 0)) : "—"}</strong></div>
-      <div class="stat-row"><span>Target</span><strong id="compressTargetValue">Under ${state.targetKb >= 1024 ? `${(state.targetKb / 1024).toFixed(state.targetKb % 1024 ? 1 : 0)} MB` : `${state.targetKb} KB`}</strong></div>
+      <div class="stat-row"><span>Target</span><strong id="compressTargetValue">${formatTargetLabel(state.targetKb)}</strong></div>
     </div>
     <button class="btn-primary" id="runCompressBtn" type="button" disabled>Compress ${state.files.length > 1 ? `${state.files.length} files` : "file"}</button>
     <p class="tool-privacy-note">Files are processed in this browser; this tool does not send documents to Pannavic.</p>
@@ -5711,20 +6234,40 @@ async function renderCompress() {
   inspectorBody.querySelectorAll("[data-kb]").forEach((b) => {
     b.addEventListener("click", () => {
       state.targetKb = Number(b.dataset.kb);
+      state.targetUnit = state.targetKb >= 1024 ? "MB" : "KB";
       try { localStorage.setItem("pannavic_pref_kb", String(state.targetKb)); } catch {}
       renderCompress();
     });
   });
-  document.getElementById("customKbInput")?.addEventListener("input", (e) => {
-    state.targetKb = Math.min(15000, Math.max(40, Number(e.target.value) || 200));
-    const targetLabel =
-      state.targetKb >= 1024
-        ? `Under ${(state.targetKb / 1024).toFixed(state.targetKb % 1024 ? 1 : 0)} MB`
-        : `Under ${state.targetKb} KB`;
+  inspectorBody.querySelectorAll("[data-crop-preset]").forEach((b) => {
+    b.addEventListener("click", () => {
+      state.compressCropPreset = b.dataset.cropPreset || "none";
+      if (state.compressCropPreset === "passport") { state.targetKb = 50; state.targetUnit = "KB"; }
+      else if (state.compressCropPreset === "visa") { state.targetKb = 240; state.targetUnit = "KB"; }
+      else if (state.compressCropPreset === "signature") { state.targetKb = 20; state.targetUnit = "KB"; }
+      renderCompress();
+    });
+  });
+  const syncCustomTarget = () => {
+    const unitEl = document.getElementById("customTargetUnit");
+    const inpEl = document.getElementById("customKbInput");
+    const unit = unitEl?.value === "MB" ? "MB" : "KB";
+    state.targetUnit = unit;
+    const raw = Number(inpEl?.value);
+    const kbVal = unit === "MB"
+      ? Math.round((Number.isFinite(raw) && raw > 0 ? raw : 1) * 1024)
+      : Math.round(Number.isFinite(raw) && raw > 0 ? raw : 200);
+    state.targetKb = Math.min(51200, Math.max(10, kbVal));
+    const targetLabel = formatTargetLabel(state.targetKb);
     const targetValue = document.getElementById("compressTargetValue");
     const targetBanner = document.getElementById("compressTargetBanner");
     if (targetValue) targetValue.textContent = targetLabel;
     if (targetBanner) targetBanner.textContent = targetLabel;
+  };
+  document.getElementById("customKbInput")?.addEventListener("input", syncCustomTarget);
+  document.getElementById("customTargetUnit")?.addEventListener("change", () => {
+    syncCustomTarget();
+    renderCompress();
   });
 
   if (!f) {
@@ -5790,58 +6333,93 @@ async function renderCompress() {
     ?.addEventListener("click", withStatusHandler(async () => {
       state.cancelRequested = false;
       const targetBytes = state.targetKb * 1024;
-      setStatus(`Running offline binary search under ${state.targetKb} KB...`);
+      setStatus(`Running offline compression under ${formatTargetLabel(state.targetKb)}...`);
 
-      if (!isPdf) {
-        const url = URL.createObjectURL(new Blob([f.bytes], { type: f.type }));
-        const img = new Image();
-        await new Promise((res, reject) => {
-          img.onload = res;
-          img.onerror = () => {
-            URL.revokeObjectURL(url);
-            reject(new Error("Unable to load the selected image."));
-          };
-          img.src = url;
-        });
-        const scales = [1.0, 0.85, 0.7, 0.55, 0.4];
-        let best = f.bytes;
-        for (const sc of scales) {
-          const c = document.createElement("canvas");
-          c.width = Math.max(200, Math.round(img.naturalWidth * sc));
-          c.height = Math.max(200, Math.round(img.naturalHeight * sc));
-          c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
-          let lo = 0.2,
-            hi = 0.92;
-          for (let step = 0; step < 5; step++) {
-            const mid = (lo + hi) / 2;
-            const out = await canvasToBlobBytes(c, "image/jpeg", mid);
-            if (out.length <= targetBytes) {
-              best = out;
-              lo = mid;
-            } else hi = mid;
+      if (state.files.length > 1) {
+        const zipEntries = [];
+        let totalOrig = 0;
+        let totalOut = 0;
+        for (let idx = 0; idx < state.files.length; idx++) {
+          if (state.cancelRequested) {
+            setStatus("Batch compression cancelled.");
+            return STATUS_CANCELLED;
           }
-          freeCanvas(c);
-          if (best.length <= targetBytes) break;
+          const item = state.files[idx];
+          totalOrig += item.bytes.length;
+          setStatus(`Compressing file ${idx + 1}/${state.files.length}: ${item.name}...`);
+          const res = await compressSingleFileToTarget(item, targetBytes, (step, p, totalP) => {
+            setStatus(`File ${idx + 1}/${state.files.length} (${item.name}) · step ${step}/5 · page ${p}/${totalP}...`);
+          });
+          if (!res) return STATUS_CANCELLED;
+          zipEntries.push({ name: res.outputName, bytes: res.bytes });
+          totalOut += res.bytes.length;
           await yieldUi();
         }
-        URL.revokeObjectURL(url);
-        const origUrl = trackBlobUrl(URL.createObjectURL(new Blob([f.bytes], { type: f.type })));
-        const compUrl = trackBlobUrl(URL.createObjectURL(new Blob([best], { type: "image/jpeg" })));
-        const outputName = f.name.replace(/\.[^.]+$/, "") + "_compressed.jpg";
-        const metTarget = best.length <= targetBytes;
-        triggerDownload(best, outputName, "image/jpeg", state.files.length > 1);
+        const zipBytes = buildZipStore(zipEntries);
+        const zipName = `pannavic_compressed_${zipEntries.length}files.zip`;
+        triggerDownload(zipBytes, zipName, "application/zip");
+        const metAll = zipEntries.every((e) => e.bytes.length <= targetBytes);
         showToolResult({
-          title: metTarget
-            ? "Compression complete"
-            : "Target size could not be reached",
+          title: metAll ? "Batch compression complete" : "Batch compressed (check sizes)",
+          message: `Compressed ${zipEntries.length} files into one ZIP archive locally.`,
+          filename: zipName,
+          size: zipBytes.length,
+          originalSize: totalOrig,
+          targetBytes: targetBytes * zipEntries.length,
+          details: `${zipEntries.length} files • ${fmtSize(totalOrig)} → ${fmtSize(totalOut)}`,
+          backLabel: "Back to preview",
+          onBack: renderCompress,
+        });
+        const resCard = workspaceStage.querySelector(".result-card");
+        if (resCard) {
+          const listEl = document.createElement("div");
+          listEl.className = "stat-card";
+          listEl.style.marginTop = "10px";
+          for (let i = 0; i < zipEntries.length; i++) {
+            const row = document.createElement("div");
+            row.className = "stat-row";
+            const nm = document.createElement("span");
+            nm.textContent = zipEntries[i].name;
+            const sz = document.createElement("strong");
+            sz.textContent = `${fmtSize(state.files[i].bytes.length)} → ${fmtSize(zipEntries[i].bytes.length)}`;
+            row.append(nm, sz);
+            listEl.appendChild(row);
+          }
+          resCard.appendChild(listEl);
+        }
+        setStatus(`Exported ${zipName} (${zipEntries.length} files).`);
+        return;
+      }
+
+      const res = await compressSingleFileToTarget(f, targetBytes, (step, p, numPages, scale, quality) => {
+        setStatus(`Compressing candidate ${step}/5 (scale ${scale.toFixed(2)}, quality ${Math.round(quality * 100)}%) page ${p}/${numPages}...`);
+      });
+      if (!res) {
+        setStatus("Compression cancelled.");
+        return STATUS_CANCELLED;
+      }
+
+      const outBytes = res.bytes;
+      const outputSize = outBytes.byteLength;
+      const metTarget = outputSize <= targetBytes;
+      const outputName = isPdf
+        ? f.name.replace(/\.pdf$/i, "") + `_under${state.targetKb}kb.pdf`
+        : res.outputName;
+
+      if (!isPdf) {
+        const origUrl = trackBlobUrl(URL.createObjectURL(new Blob([f.bytes], { type: f.type })));
+        const compUrl = trackBlobUrl(URL.createObjectURL(new Blob([outBytes], { type: "image/jpeg" })));
+        triggerDownload(outBytes, outputName, "image/jpeg");
+        showToolResult({
+          title: metTarget ? "Compression complete" : "Target size could not be reached",
           message: metTarget
             ? "Your file now meets the selected size limit."
             : "This is the smallest version found at the current quality settings, but it is still above your target.",
           filename: outputName,
-          size: best.length,
+          size: outputSize,
           originalSize: f.bytes.length,
           targetBytes,
-          details: `Target: ${state.targetKb} KB`,
+          details: `Target: ${formatTargetLabel(state.targetKb)}`,
           backLabel: "Back to preview",
           onBack: renderCompress,
         });
@@ -5852,129 +6430,17 @@ async function renderCompress() {
           cmpEl.style.marginTop = "12px";
           cmpEl.innerHTML = `
             <div class="preview-box"><div class="preview-label"><span>Before</span><span>${fmtSize(f.bytes.length)}</span></div><img src="${origUrl}" alt="Original" /></div>
-            <div class="preview-box"><div class="preview-label"><span>After</span><span>${fmtSize(best.length)}</span></div><img src="${compUrl}" alt="Compressed" /></div>`;
+            <div class="preview-box"><div class="preview-label"><span>After</span><span>${fmtSize(outputSize)}</span></div><img src="${compUrl}" alt="Compressed" /></div>`;
           resCard.appendChild(cmpEl);
         }
-        setStatus(
-          `Saved ${fmtSize(best.length)} (from ${fmtSize(f.bytes.length)}).`,
-        );
+        setStatus(`Saved ${fmtSize(outputSize)} (from ${fmtSize(f.bytes.length)}).`);
         return;
       }
 
-      const srcDoc = await getSharedPdfDoc(f);
-      await ensurePdfLib();
-      let bestPdf = null;
-      let smallestPdf = null;
-      let scaleLow = 0.45;
-      let scaleHigh = state.lowRam ? 1.0 : 1.3;
-      let qualityLow = 0.2;
-      let qualityHigh = 0.92;
-
-      for (let step = 1; step <= 5; step++) {
-        const scale = (scaleLow + scaleHigh) / 2;
-        const quality = (qualityLow + qualityHigh) / 2;
-        const jpegBuffers = [];
-        let saved = null;
-        try {
-          const outDoc = await PDFDocument.create();
-          for (let p = 1; p <= srcDoc.numPages; p++) {
-            if (state.cancelRequested) {
-              setStatus("Compression cancelled.");
-              if (bestPdf && bestPdf !== smallestPdf) bestPdf.fill(0);
-              if (smallestPdf) smallestPdf.fill(0);
-              bestPdf = null;
-              smallestPdf = null;
-              return STATUS_CANCELLED;
-            }
-            setStatus(
-              `Compressing candidate ${step}/5 (scale ${scale.toFixed(2)}, quality ${Math.round(quality * 100)}%) page ${p}/${srcDoc.numPages}...`,
-            );
-            const page = await srcDoc.getPage(p);
-            const baseViewport = page.getViewport({ scale: 1 });
-            const pixelLimit = state.lowRam ? 12_000_000 : 24_000_000;
-            const sideLimit = 8192;
-            const safeScale = Math.min(
-              scale,
-              Math.sqrt(
-                pixelLimit / (baseViewport.width * baseViewport.height),
-              ),
-              sideLimit / Math.max(baseViewport.width, baseViewport.height),
-            );
-            const vp = page.getViewport({ scale: safeScale });
-            const c = document.createElement("canvas");
-            c.width = Math.ceil(vp.width);
-            c.height = Math.ceil(vp.height);
-            try {
-              await page.render({
-                canvasContext: c.getContext("2d"),
-                viewport: vp,
-              }).promise;
-              const jpgBytes = await canvasToBlobBytes(c, "image/jpeg", quality);
-              jpegBuffers.push(jpgBytes);
-              const embedded = await outDoc.embedJpg(jpgBytes);
-              const newP = outDoc.addPage([
-                baseViewport.width,
-                baseViewport.height,
-              ]);
-              newP.drawImage(embedded, {
-                x: 0,
-                y: 0,
-                width: newP.getWidth(),
-                height: newP.getHeight(),
-              });
-              await yieldUi();
-            } finally {
-              freeCanvas(c);
-              page.cleanup();
-            }
-          }
-          saved = await outDoc.save();
-        } finally {
-          for (const buffer of jpegBuffers) buffer.fill(0);
-        }
-
-        if (!smallestPdf || saved.length < smallestPdf.length) {
-          if (smallestPdf && smallestPdf !== bestPdf) smallestPdf.fill(0);
-          smallestPdf = saved;
-        }
-        if (saved.length <= targetBytes) {
-          if (bestPdf && bestPdf !== smallestPdf) bestPdf.fill(0);
-          bestPdf = saved;
-          scaleLow = scale;
-          qualityLow = quality;
-        } else {
-          scaleHigh = scale;
-          qualityHigh = quality;
-          if (saved !== smallestPdf && saved !== bestPdf) saved.fill(0);
-        }
-        if (state.cancelRequested) {
-          setStatus("Compression cancelled.");
-          if (bestPdf && bestPdf !== smallestPdf) bestPdf.fill(0);
-          if (smallestPdf) smallestPdf.fill(0);
-          bestPdf = null;
-          smallestPdf = null;
-          return STATUS_CANCELLED;
-        }
-        if (step < 5) await yieldUi();
-      }
-
-      const finalPdf = bestPdf || smallestPdf;
-      if (!finalPdf) {
-        throw new Error("No compressed PDF candidate could be generated.");
-      }
-      if (smallestPdf && finalPdf !== smallestPdf) smallestPdf.fill(0);
-      if (bestPdf && finalPdf !== bestPdf) bestPdf.fill(0);
-
-      const outputName =
-        f.name.replace(/\.pdf$/i, "") + `_under${state.targetKb}kb.pdf`;
-      const outputSize = finalPdf.byteLength;
-      const metTarget = outputSize <= targetBytes;
-      triggerDownload(finalPdf, outputName);
-      finalPdf.fill(0);
+      triggerDownload(outBytes, outputName);
+      outBytes.fill(0);
       showToolResult({
-        title: metTarget
-          ? "Compression complete"
-          : "Target size could not be reached",
+        title: metTarget ? "Compression complete" : "Target size could not be reached",
         message: metTarget
           ? "Your file now meets the selected size limit."
           : "This is the smallest version found after five deterministic quality and resolution search steps, but it is still above your target.",
@@ -5982,13 +6448,11 @@ async function renderCompress() {
         size: outputSize,
         originalSize: f.bytes.length,
         targetBytes,
-        details: `Target: ${state.targetKb} KB • 5 search steps`,
+        details: `Target: ${formatTargetLabel(state.targetKb)} • 5 search steps`,
         backLabel: "Back to preview",
         onBack: renderCompress,
       });
-      setStatus(
-        `Exported ${fmtSize(outputSize)} (was ${fmtSize(f.bytes.length)}).`,
-      );
+      setStatus(`Exported ${fmtSize(outputSize)} (was ${fmtSize(f.bytes.length)}).`);
     }));
   if (f && runCompressBtn) runCompressBtn.disabled = false;
 }
@@ -6697,6 +7161,44 @@ function renderOrganize() {
     </div>
   `;
 
+  // Lazy-render placeholder thumbnails when 60+ pages are queued (keeps 900+ page uploads instant)
+  const pendingCards = workspaceStage.querySelectorAll(".page-card");
+  if ("IntersectionObserver" in window && state.orgPages.some((p) => p.pendingThumb)) {
+    const thumbScale = state.lowRam ? 0.22 : 0.3;
+    const io = new IntersectionObserver((entries, obs) => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        const card = entry.target;
+        const idx = Number(card.dataset.cardIdx);
+        const pg = state.orgPages[idx];
+        obs.unobserve(card);
+        if (!pg || !pg.pendingThumb || pg.kind !== "pdf") continue;
+        pg.pendingThumb = false;
+        const fileRec = state.files[pg.fileIdx];
+        if (!fileRec) continue;
+        getSharedPdfDoc(fileRec)
+          .then((doc) => doc.getPage(pg.pageIdx + 1))
+          .then(async (page) => {
+            const vp = page.getViewport({ scale: thumbScale });
+            const c = document.createElement("canvas");
+            c.width = vp.width;
+            c.height = vp.height;
+            await page.render({ canvasContext: c.getContext("2d"), viewport: vp }).promise;
+            pg.thumbUrl = c.toDataURL("image/jpeg", 0.64);
+            freeCanvas(c);
+            page.cleanup();
+            const img = card.querySelector("img");
+            if (img) img.src = pg.thumbUrl;
+          })
+          .catch(() => {});
+      }
+    }, { rootMargin: "240px" });
+    pendingCards.forEach((card) => {
+      const pg = state.orgPages[Number(card.dataset.cardIdx)];
+      if (pg?.pendingThumb) io.observe(card);
+    });
+  }
+
   const movePage = (from, to) => {
     if (
       from === to ||
@@ -6896,40 +7398,78 @@ function renderOrganize() {
   document
     .getElementById("exportMergedBtn")
     ?.addEventListener("click", withStatusHandler(async () => {
-      setStatus("Assembling merged PDF locally...");
+      state.cancelRequested = false;
+      setStatus(`Assembling ${state.orgPages.length} merged pages locally...`);
       await ensurePdfLib();
       const outDoc = await PDFDocument.create();
       const loadedPdfDocs = {};
+      const total = state.orgPages.length;
+      let processed = 0;
 
-      for (const pg of state.orgPages) {
+      const ensureLoadedPdf = async (fileIdx) => {
+        if (loadedPdfDocs[fileIdx]) return loadedPdfDocs[fileIdx];
+        const srcFile = state.files[fileIdx];
+        try {
+          loadedPdfDocs[fileIdx] = {
+            kind: "lib",
+            doc: await PDFDocument.load(srcFile.bytes, { ignoreEncryption: true }),
+          };
+        } catch {
+          loadedPdfDocs[fileIdx] = {
+            kind: "js",
+            doc: await openPdfDocSmart(srcFile),
+          };
+        }
+        return loadedPdfDocs[fileIdx];
+      };
+
+      for (let i = 0; i < total; ) {
+        if (state.cancelRequested) {
+          setStatus("Merge cancelled.");
+          return STATUS_CANCELLED;
+        }
+        const pg = state.orgPages[i];
         if (pg.kind === "blank") {
           outDoc.addPage([595, 842]);
-          await yieldUi();
+          i++;
+          processed++;
+          if (processed % 25 === 0) {
+            setStatus(`Assembling pages ${processed}/${total}...`);
+            await yieldUi();
+          }
           continue;
         }
-        const srcFile = state.files[pg.fileIdx];
         if (pg.kind === "pdf") {
-          if (!loadedPdfDocs[pg.fileIdx]) {
-            try {
-              loadedPdfDocs[pg.fileIdx] = {
-                kind: "lib",
-                doc: await PDFDocument.load(srcFile.bytes),
-              };
-            } catch {
-              loadedPdfDocs[pg.fileIdx] = {
-                kind: "js",
-                doc: await openPdfDocSmart(srcFile),
-              };
-            }
-          }
-          const entry = loadedPdfDocs[pg.fileIdx];
+          const entry = await ensureLoadedPdf(pg.fileIdx);
           if (entry.kind === "lib") {
-            const [copied] = await outDoc.copyPages(entry.doc, [pg.pageIdx]);
-            if (pg.rotate)
-              copied.setRotation(
-                degrees((copied.getRotation().angle + pg.rotate) % 360),
-              );
-            outDoc.addPage(copied);
+            // Batch contiguous pages from the same source PDF in one copyPages() call (avoids O(N^2) overhead)
+            const batchMeta = [];
+            while (
+              i < total &&
+              state.orgPages[i].kind === "pdf" &&
+              state.orgPages[i].fileIdx === pg.fileIdx &&
+              batchMeta.length < 150
+            ) {
+              batchMeta.push(state.orgPages[i]);
+              i++;
+            }
+            const copiedPages = await outDoc.copyPages(
+              entry.doc,
+              batchMeta.map((m) => m.pageIdx),
+            );
+            for (let k = 0; k < copiedPages.length; k++) {
+              const copied = copiedPages[k];
+              const rot = batchMeta[k].rotate;
+              if (rot) {
+                copied.setRotation(
+                  degrees((copied.getRotation().angle + rot) % 360),
+                );
+              }
+              outDoc.addPage(copied);
+            }
+            processed += copiedPages.length;
+            setStatus(`Assembling pages ${processed}/${total}...`);
+            await yieldUi();
           } else {
             const pdfPg = await entry.doc.getPage(pg.pageIdx + 1);
             const vp = pdfPg.getViewport({ scale: state.lowRam ? 1.2 : 1.5 });
@@ -6942,6 +7482,7 @@ function renderOrganize() {
             }).promise;
             const jpg = await canvasToBlobBytes(c, "image/jpeg", 0.9);
             freeCanvas(c);
+            pdfPg.cleanup();
             const emb = await outDoc.embedJpg(jpg);
             const baseVp = pdfPg.getViewport({ scale: 1 });
             const np = outDoc.addPage([baseVp.width, baseVp.height]);
@@ -6952,12 +7493,17 @@ function renderOrganize() {
               height: np.getHeight(),
             });
             if (pg.rotate) np.setRotation(degrees(pg.rotate));
+            i++;
+            processed++;
+            setStatus(`Assembling pages ${processed}/${total}...`);
+            await yieldUi();
           }
         } else {
           const imgEl = new Image();
           imgEl.src = pg.thumbUrl;
-          await new Promise((r) => {
-            imgEl.onload = r;
+          await new Promise((res, rej) => {
+            imgEl.onload = res;
+            imgEl.onerror = () => rej(new Error("Failed to load image page."));
           });
           const c = document.createElement("canvas");
           c.width = imgEl.naturalWidth;
@@ -6974,8 +7520,10 @@ function renderOrganize() {
             height: emb.height,
           });
           if (pg.rotate) np.setRotation(degrees(pg.rotate));
+          i++;
+          processed++;
+          if (processed % 10 === 0) await yieldUi();
         }
-        await yieldUi();
       }
       if (state.orgFitA4) {
         const pages = outDoc.getPages();
@@ -7115,6 +7663,9 @@ async function renderCompare() {
       <button class="chip-btn ${state.compareShowDiff ? "active" : ""}" id="toggleDiffBtn" type="button">
         Highlight Pixel Differences: ${state.compareShowDiff ? "ON" : "OFF"}
       </button>
+      <button class="chip-btn ${state.compareDiffSlider ? "active" : ""}" id="toggleSliderDiffBtn" type="button" style="margin-top:6px;">
+        Split Slider Overlay: ${state.compareDiffSlider ? "ON" : "OFF"}
+      </button>
     </div>
   `;
   document.getElementById("cmpPrev")?.addEventListener("click", () => {
@@ -7127,6 +7678,10 @@ async function renderCompare() {
   });
   document.getElementById("toggleDiffBtn")?.addEventListener("click", () => {
     state.compareShowDiff = !state.compareShowDiff;
+    renderCompare();
+  });
+  document.getElementById("toggleSliderDiffBtn")?.addEventListener("click", () => {
+    state.compareDiffSlider = !state.compareDiffSlider;
     renderCompare();
   });
 
@@ -7218,13 +7773,44 @@ async function renderCompare() {
       );
     }
 
-    views.innerHTML = `
-      <div class="preview-box"><div class="preview-label"><span>Document A</span><span>P${state.comparePage}</span></div></div>
-      <div class="preview-box"><div class="preview-label"><span>Document B (Diff Overlay)</span><span>P${state.comparePage}</span></div></div>
-    `;
-    const bList = views.querySelectorAll(".preview-box");
-    bList[0].appendChild(cA);
-    bList[1].appendChild(cB);
+    if (state.compareDiffSlider) {
+      views.className = "";
+      views.innerHTML = `
+        <div class="preview-box" style="position:relative;">
+          <div class="preview-label">
+            <span>Split Diff Slider (Left: Doc A &bull; Right: Doc B)</span>
+            <input id="cmpSplitRange" type="range" min="0" max="100" value="${state.compareSliderPct}" aria-label="Split diff position" style="width:160px;" />
+          </div>
+          <div id="cmpSplitStage" style="position:relative;display:inline-block;max-width:100%;overflow:hidden;"></div>
+        </div>`;
+      const stage = document.getElementById("cmpSplitStage");
+      cA.style.display = "block";
+      cA.style.maxWidth = "100%";
+      cA.style.height = "auto";
+      cB.style.position = "absolute";
+      cB.style.inset = "0";
+      cB.style.width = "100%";
+      cB.style.height = "100%";
+      cB.style.objectFit = "contain";
+      const applyClip = (pct) => {
+        cB.style.clipPath = `inset(0 0 0 ${pct}%)`;
+      };
+      applyClip(state.compareSliderPct);
+      stage.append(cA, cB);
+      document.getElementById("cmpSplitRange")?.addEventListener("input", (ev) => {
+        state.compareSliderPct = Number(ev.target.value) || 0;
+        applyClip(state.compareSliderPct);
+      });
+    } else {
+      views.className = "split-grid";
+      views.innerHTML = `
+        <div class="preview-box"><div class="preview-label"><span>Document A</span><span>P${state.comparePage}</span></div></div>
+        <div class="preview-box"><div class="preview-label"><span>Document B (Diff Overlay)</span><span>P${state.comparePage}</span></div></div>
+      `;
+      const bList = views.querySelectorAll(".preview-box");
+      bList[0].appendChild(cA);
+      bList[1].appendChild(cB);
+    }
   }
 }
 
@@ -7394,13 +7980,45 @@ async function renderIntegrity() {
           : "Choose PDF or Photo";
 
   inspectorBody.innerHTML = `
-    <div class="stat-card" style="margin-bottom:10px;">
-      <div class="stat-row"><span>Selected File</span><strong>${f ? escapeHtml(f.name) : "None"}</strong></div>
-      <div class="stat-row"><span>Status</span><strong>${!f ? "—" : isAlreadyLockedPdf ? "Password Protected" : "Standard File"}</strong></div>
+    <div class="vault-lock-hero ${isAlreadyLockedPdf ? "is-locked" : "is-unlocked"}" id="vaultLockHero">
+      <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" style="color:${isAlreadyLockedPdf ? "var(--green)" : "var(--primary)"};flex:0 0 auto;">
+        <path class="vault-shackle" d="M7 11V7a5 5 0 0 1 10 0v4"/>
+        <rect x="3" y="11" width="18" height="11" rx="2"/>
+      </svg>
+      <div style="min-width:0;">
+        <strong style="display:block;font-size:13px;" id="vaultLockTitle">${!f ? "AES-256 Vault Ready" : isAlreadyLockedPdf ? "Password Protected PDF" : "Ready to Encrypt (AES-256)"}</strong>
+        <span style="font-size:11.5px;color:var(--muted);display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${f ? escapeHtml(f.name) : "Select a PDF or photo"}</span>
+      </div>
     </div>
     <div class="field-group" style="margin-bottom:10px;">
-      <label for="vaultPassInput">${isAlreadyLockedPdf ? "Enter PDF Password to Unlock" : "Set PDF Passphrase (16+ characters)"}</label>
-      <input id="vaultPassInput" type="password" maxlength="127" placeholder="${isAlreadyLockedPdf ? "Enter PDF password..." : "Use a long, unique passphrase"}" autocomplete="${isAlreadyLockedPdf ? "current-password" : "new-password"}" />
+      <label for="vaultPassInput">${isAlreadyLockedPdf ? "Enter PDF Password to Unlock" : "Set PDF Password (8+ characters)"}</label>
+      <div class="pw-input-wrap">
+        <input id="vaultPassInput" type="password" maxlength="127" placeholder="${isAlreadyLockedPdf ? "Enter PDF password..." : "Min 8 chars (letters, numbers, symbols)"}" autocomplete="${isAlreadyLockedPdf ? "current-password" : "new-password"}" />
+        <button class="chip-btn" id="vaultPassToggleBtn" type="button" aria-label="Show password">Show</button>
+        ${!isAlreadyLockedPdf ? `<button class="chip-btn" id="vaultPassGenBtn" type="button" title="Generate random strong password">Generate</button>` : ""}
+      </div>
+      ${
+        !isAlreadyLockedPdf
+          ? `<div class="pw-meter-wrap" id="pwMeterWrap">
+               <div class="pw-meter-track" aria-hidden="true">
+                 <span class="pw-meter-seg"></span>
+                 <span class="pw-meter-seg"></span>
+                 <span class="pw-meter-seg"></span>
+                 <span class="pw-meter-seg"></span>
+               </div>
+               <div class="pw-meter-meta">
+                 <span>Strength: <strong id="pwStrengthLabel">None</strong></span>
+                 <span id="pwLengthLabel" style="color:var(--muted);">0 / 8+ chars</span>
+               </div>
+               <div class="pw-cond-list" id="pwCondList">
+                 <span class="pw-cond-item" data-cond="len">&#9675; 8+ characters</span>
+                 <span class="pw-cond-item" data-cond="case">&#9675; Upper &amp; Lower</span>
+                 <span class="pw-cond-item" data-cond="num">&#9675; Number (0–9)</span>
+                 <span class="pw-cond-item" data-cond="sym">&#9675; Symbol (!@#$)</span>
+               </div>
+             </div>`
+          : ""
+      }
     </div>
     <button class="btn-primary" id="pvaultActionBtn" type="button" ${f && (isPdf || isImg) ? "" : "disabled"}>
       ${actionLabel}
@@ -7536,6 +8154,71 @@ async function renderIntegrity() {
     triggerDownload(out, f.name.replace(/\.pdf$/i, "") + "_meta.pdf");
   }));
 
+  const updatePasswordStrengthUi = () => {
+    const inp = document.getElementById("vaultPassInput");
+    const val = inp?.value || "";
+    const len = Array.from(val.trim()).length;
+    const hasCase = /[a-z]/.test(val) && /[A-Z]/.test(val);
+    const hasNum = /\d/.test(val);
+    const hasSym = /[^A-Za-z0-9\s]/.test(val);
+    const conds = { len: len >= 8, case: hasCase, num: hasNum, sym: hasSym };
+
+    document.querySelectorAll("#pwCondList .pw-cond-item").forEach((el) => {
+      const k = el.dataset.cond;
+      const met = Boolean(conds[k]);
+      el.classList.toggle("is-met", met);
+      const base = el.textContent.replace(/^[\u2713\u25CB]\s*/, "");
+      el.textContent = `${met ? "\u2713" : "\u25CB"} ${base}`;
+    });
+
+    const lenLbl = document.getElementById("pwLengthLabel");
+    if (lenLbl) lenLbl.textContent = `${len} / 8+ chars`;
+
+    let level = 0;
+    let label = "None";
+    let color = "var(--border)";
+    if (len > 0) {
+      const variety = (hasCase ? 1 : 0) + (hasNum ? 1 : 0) + (hasSym ? 1 : 0);
+      if (len < 8) { level = 1; label = "Weak (min 8)"; color = "#dc2626"; }
+      else if (variety <= 1 && len < 12) { level = 1; label = "Easy"; color = "#d97706"; }
+      else if (len < 12 || variety === 2) { level = 2; label = "Medium"; color = "#0284c7"; }
+      else if (len < 16 || variety === 3) { level = 3; label = "Hard"; color = "#2563eb"; }
+      else { level = 4; label = "Strong"; color = "#16a34a"; }
+    }
+    const strLbl = document.getElementById("pwStrengthLabel");
+    if (strLbl) { strLbl.textContent = label; strLbl.style.color = len ? color : ""; }
+    document.querySelectorAll("#pwMeterWrap .pw-meter-seg").forEach((seg, idx) => {
+      seg.style.background = idx < level ? color : "var(--border)";
+    });
+  };
+
+  document.getElementById("vaultPassInput")?.addEventListener("input", updatePasswordStrengthUi);
+  document.getElementById("vaultPassToggleBtn")?.addEventListener("click", () => {
+    const inp = document.getElementById("vaultPassInput");
+    const btn = document.getElementById("vaultPassToggleBtn");
+    if (!inp || !btn) return;
+    const show = inp.type === "password";
+    inp.type = show ? "text" : "password";
+    btn.textContent = show ? "Hide" : "Show";
+  });
+  document.getElementById("vaultPassGenBtn")?.addEventListener("click", () => {
+    const charset = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%&*?";
+    const rand = new Uint32Array(12);
+    crypto.getRandomValues(rand);
+    let out = "";
+    for (let i = 0; i < rand.length; i++) out += charset[rand[i] % charset.length];
+    const inp = document.getElementById("vaultPassInput");
+    const btn = document.getElementById("vaultPassToggleBtn");
+    if (inp) {
+      inp.value = out;
+      inp.type = "text";
+      if (btn) btn.textContent = "Hide";
+      updatePasswordStrengthUi();
+      showToast("Generated 12-char strong password — save it somewhere safe!", "info");
+    }
+  });
+  updatePasswordStrengthUi();
+
   document
     .getElementById("pvaultActionBtn")
     ?.addEventListener("click", withStatusHandler(async () => {
@@ -7551,6 +8234,7 @@ async function renderIntegrity() {
         const decryptInput = f.bytes.slice();
         let decryptedOutput = null;
         try {
+          document.getElementById("vaultLockHero")?.classList.add("is-busy");
           setStatus("Unlocking PDF locally...");
           qpdf = await createQpdfEngine();
           const { output, warnings } = await qpdf.decrypt(decryptInput, {
@@ -7559,6 +8243,11 @@ async function renderIntegrity() {
               setStatus(`Unlocking PDF locally... ${percent}%`),
           });
           decryptedOutput = output;
+          const hero = document.getElementById("vaultLockHero");
+          if (hero) {
+            hero.classList.remove("is-busy", "is-locked");
+            hero.classList.add("is-unlocked");
+          }
           if (warnings.length) {
             console.warn("QPDF reported warnings while unlocking:", warnings);
           }
@@ -7578,6 +8267,12 @@ async function renderIntegrity() {
           );
         } catch (error) {
           reportPillError();
+          const hero = document.getElementById("vaultLockHero");
+          if (hero) {
+            hero.classList.remove("is-busy", "is-shake");
+            void hero.offsetWidth;
+            hero.classList.add("is-shake");
+          }
           console.error("PDF unlock failed.", error);
           setStatus(
             error?.code === "INVALID_PASSWORD"
@@ -7593,8 +8288,14 @@ async function renderIntegrity() {
         return;
       }
 
-      if (Array.from(pass.trim()).length < 16) {
-        setStatus("Use a unique passphrase at least 16 characters long.");
+      if (Array.from(pass.trim()).length < 8) {
+        const hero = document.getElementById("vaultLockHero");
+        if (hero) {
+          hero.classList.remove("is-shake");
+          void hero.offsetWidth;
+          hero.classList.add("is-shake");
+        }
+        setStatus("Enter a PDF password at least 8 characters long.");
         return STATUS_CANCELLED;
       }
       if (new TextEncoder().encode(pass).length > 127) {
@@ -7611,6 +8312,7 @@ async function renderIntegrity() {
       let encryptInput = null;
       let encryptedOutput = null;
       try {
+        document.getElementById("vaultLockHero")?.classList.add("is-busy");
         setStatus("Preparing a local AES-256 encrypted PDF...");
         const sourcePdf = isImg ? await createImagePdfBytes(f) : f.bytes;
         if (isImg) generatedSource = sourcePdf;
@@ -7624,6 +8326,11 @@ async function renderIntegrity() {
             setStatus(`Encrypting PDF with AES-256... ${percent}%`),
         });
         encryptedOutput = output;
+        const hero = document.getElementById("vaultLockHero");
+        if (hero) {
+          hero.classList.remove("is-busy", "is-unlocked");
+          hero.classList.add("is-locked");
+        }
         if (warnings.length) {
           console.warn("QPDF reported warnings while encrypting:", warnings);
         }
@@ -7820,7 +8527,10 @@ try {
   const savedTone = localStorage.getItem("pannavic_pref_tone");
   if (savedTone && ["normal", "sepia", "night"].includes(savedTone)) state.readerTone = savedTone;
   const savedKb = Number(localStorage.getItem("pannavic_pref_kb"));
-  if (savedKb >= 10 && savedKb <= 15000) state.targetKb = savedKb;
+  if (savedKb >= 10 && savedKb <= 51200) {
+    state.targetKb = savedKb;
+    state.targetUnit = savedKb >= 1024 ? "MB" : "KB";
+  }
 } catch {}
 
 // OS "Open With Pannavic Web" PWA File Handler
@@ -7840,4 +8550,48 @@ if ("launchQueue" in window) {
   });
 }
 
-openHub();
+document.getElementById("hubBlankPadBtn")?.addEventListener("click", withStatusHandler(async () => {
+  await ensurePdfLib();
+  const doc = await PDFDocument.create();
+  doc.addPage([595.28, 841.89]);
+  const bytes = await doc.save();
+  const padFile = new File([bytes], "Blank_Pen_Pad.pdf", { type: "application/pdf" });
+  state.readerCursorMode = "draw";
+  openTool("reader");
+  await handleIncomingFiles([padFile]);
+  showToast("Blank Pen Pad ready — draw with mouse, touch, or stylus.", "info");
+}));
+
+window.addEventListener("paste", async (e) => {
+  const tag = (document.activeElement?.tagName || "").toUpperCase();
+  if (tag === "INPUT" || tag === "TEXTAREA" || document.activeElement?.isContentEditable) return;
+  const items = Array.from(e.clipboardData?.items || []);
+  const imgItem = items.find((it) => it.kind === "file" && it.type.startsWith("image/"));
+  if (!imgItem) return;
+  const file = imgItem.getAsFile();
+  if (!file) return;
+  e.preventDefault();
+  if (!studioView || studioView.hidden) openTool("reader");
+  await handleIncomingFiles([new File([file], `Pasted_${Date.now()}.png`, { type: file.type || "image/png" })]);
+  showToast("Pasted image from clipboard.", "success");
+});
+
+window.addEventListener("keydown", (e) => {
+  if (state.tool !== "reader" || studioView?.hidden) return;
+  const tag = (document.activeElement?.tagName || "").toUpperCase();
+  if (tag === "INPUT" || tag === "TEXTAREA") return;
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z" && !e.shiftKey) {
+    const undoBtn = document.getElementById("undoInkBtn");
+    if (undoBtn) { e.preventDefault(); undoBtn.click(); }
+  } else if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === "y" || (e.key.toLowerCase() === "z" && e.shiftKey))) {
+    const redoBtn = document.getElementById("redoInkBtn");
+    if (redoBtn) { e.preventDefault(); redoBtn.click(); }
+  }
+});
+
+const initialToolParam = new URLSearchParams(location.search).get("tool");
+if (initialToolParam && TOOL_META[initialToolParam]) {
+  openTool(initialToolParam);
+} else {
+  openHub();
+}

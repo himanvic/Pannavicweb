@@ -397,6 +397,11 @@ test("interactive sample opens offline with searchable text on both pages", asyn
 test("theme preview, greeting dismissal, and user toggle work together", async ({
   page,
 }) => {
+  await page.goto("/?tool=compress");
+  await expect(page).toHaveTitle(/Target-KB Compress — Pannavic Web/);
+  await expect(page.locator("#toolHeading")).toHaveText("Target-KB Compress");
+  await expect(page.locator("#customTargetUnit")).toBeAttached();
+
   await page.goto("/?date=2026-12-19&theme=christmas");
   await expect(page.locator("#greetingText")).toHaveText(
     "🎄 Merry Christmas from Pannavic!",
@@ -412,23 +417,11 @@ test("theme preview, greeting dismissal, and user toggle work together", async (
   await page.reload();
   await expect(page.locator("#greetingBanner")).toBeVisible();
 
-  await page.locator("#festiveThemeToggle").click();
-  await expect(page.locator("#festiveThemeToggle")).toHaveAttribute(
-    "aria-pressed",
-    "false",
-  );
-  await expect(page.locator("#greetingBanner")).toBeHidden();
-  await expect(page.locator("html")).not.toHaveAttribute("data-festive-theme");
-  await page.locator("#festiveThemeToggle").click();
-  await expect(page.locator("#festiveThemeToggle")).toHaveAttribute(
-    "aria-pressed",
-    "true",
-  );
+  await expect(page.locator("#festiveThemeToggle")).toBeHidden();
   await expect(page.locator("html")).toHaveAttribute(
     "data-festive-theme",
     "christmas",
   );
-  await expect(page.locator("#greetingBanner")).toBeVisible();
 
   await page.goto("/?date=2026-12-19&theme=unknown");
   await expect(page.locator("#greetingBanner")).toBeHidden();
@@ -478,8 +471,7 @@ test("invalid date overrides are ignored and storage failures do not break contr
   });
   await page.goto("/?date=2026-12-20");
   await expect(page.locator("#greetingBanner")).toBeVisible();
-  await page.locator("#festiveThemeToggle").click();
-  await page.locator("#festiveThemeToggle").click();
+  await expect(page.locator("#festiveThemeToggle")).toBeHidden();
   await page.locator("#themeMenuBtn").click();
   expect(errors).toEqual([]);
 });
@@ -535,6 +527,11 @@ test("seasonal colors meet contrast and responsive checks in all 12 layouts", as
 
   await page.evaluate(() => localStorage.removeItem("pannavicweb_theme"));
   await page.emulateMedia({ colorScheme: "light" });
+  await page.goto("/?tool=compress");
+  await expect(page).toHaveTitle(/Target-KB Compress — Pannavic Web/);
+  await expect(page.locator("#toolHeading")).toHaveText("Target-KB Compress");
+  await expect(page.locator("#customTargetUnit")).toBeAttached();
+
   await page.goto("/?date=2026-12-19&theme=christmas");
   const lightBannerColor = await page
     .locator("#greetingBanner")

@@ -3,4 +3,34 @@
   <url>
     <loc>https://pannavicweb.pages.dev/</loc>
   </url>
+  <url>
+    <loc>https://pannavicweb.pages.dev/?tool=reader</loc>
+  </url>
+  <url>
+    <loc>https://pannavicweb.pages.dev/?tool=compress</loc>
+  </url>
+  <url>
+    <loc>https://pannavicweb.pages.dev/?tool=printsaver</loc>
+  </url>
+  <url>
+    <loc>https://pannavicweb.pages.dev/?tool=convert</loc>
+  </url>
+  <url>
+    <loc>https://pannavicweb.pages.dev/?tool=idcard</loc>
+  </url>
+  <url>
+    <loc>https://pannavicweb.pages.dev/?tool=redact</loc>
+  </url>
+  <url>
+    <loc>https://pannavicweb.pages.dev/?tool=organize</loc>
+  </url>
+  <url>
+    <loc>https://pannavicweb.pages.dev/?tool=compare</loc>
+  </url>
+  <url>
+    <loc>https://pannavicweb.pages.dev/?tool=integrity</loc>
+  </url>
+  <url>
+    <loc>https://pannavicweb.pages.dev/?tool=apple</loc>
+  </url>
 </urlset>
