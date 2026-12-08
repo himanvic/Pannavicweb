@@ -899,7 +899,6 @@ const state = {
   compareB: null,
   comparePage: 1,
   compareShowDiff: true,
-  appleExportFormat: "jpg",
 };
 
 if (lowRamToggle) {
@@ -3299,15 +3298,6 @@ const TOOL_META = {
     dropSub:
       "Create standard AES-256 password-protected PDFs from PDFs or photos, unlock existing password-protected PDFs, flatten hidden PDF content, remove image metadata, or verify SHA-256.",
   },
-  apple: {
-    title: "HEIC, MOV & iWork Convert",
-    insTitle: "Local Media & iWork Export",
-    accept: ".heic,.heif,.mov,.m4v,.pages,.numbers,.key,.keynote,image/heic,image/heif,image/*,video/*",
-    multiple: false,
-    dropTitle: "Drop a HEIC, MOV, or iWork File",
-    dropSub:
-      "Convert HEIC/HEIF photos and MOV/M4V frames, or extract embedded iWork PDF previews, in your browser.",
-  },
 };
 
 document.getElementById("clearSessionBtn")?.addEventListener("click", () => {
@@ -3816,153 +3806,6 @@ async function renderCurrentTool() {
   else if (state.tool === "organize") renderOrganize();
   else if (state.tool === "compare") await renderCompare();
   else if (state.tool === "integrity") await renderIntegrity();
-  else if (state.tool === "apple") await renderAppleConvert();
-}
-
-async function renderAppleConvert() {
-  const f = state.files[0];
-  const lower = f?.name.toLowerCase() || "";
-  const isHeic = lower.endsWith(".heic") ||
-    lower.endsWith(".heif") ||
-    f?.type === "image/heic" ||
-    f?.type === "image/heif";
-  const isVideo = lower.endsWith(".mov") ||
-    lower.endsWith(".m4v") ||
-    f?.type?.startsWith("video/");
-  const isIwork = /\.(pages|numbers|key|keynote)$/i.test(lower);
-  if (isIwork) state.appleExportFormat = "pdf";
-
-  inspectorBody.innerHTML = `
-    <div class="grouped-panel tool-file-summary">
-      <span class="section-cap">MEDIA &amp; iWORK EXPORT</span>
-      <div class="stat-row"><span>Opened File</span><strong title="${f ? escapeHtml(f.name) : ""}">${f ? escapeHtml(f.name) : "None"}</strong></div>
-      <div class="stat-row"><span>Type</span><strong>${isHeic ? "HEIC/HEIF Photo" : isVideo ? "MOV/M4V Video" : isIwork ? "iWork document" : "Not selected"}</strong></div>
-    </div>
-    <div class="grouped-panel" style="margin-top:10px;">
-      <span class="section-cap">EXPORT FORMAT</span>
-      <div class="preset-row">
-        ${(isIwork
-          ? [["pdf", "PDF"]]
-          : [
-              ["jpg", "JPG"],
-              ["png", "PNG"],
-              ["pdf", "PDF"],
-            ]
-        ).map(([v, label]) => `<button class="chip-btn ${state.appleExportFormat === v ? "active" : ""}" data-apple-format="${v}" type="button">${label}</button>`).join("")}
-      </div>
-    </div>
-    ${f ? `<button class="btn-primary" id="appleExportBtn" style="margin-top:10px;" type="button">Convert Locally</button>` : ""}
-  `;
-
-  inspectorBody.querySelectorAll("[data-apple-format]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      state.appleExportFormat = btn.dataset.appleFormat;
-      renderAppleConvert();
-    });
-  });
-
-  if (!f) {
-    workspaceStage.innerHTML = `<p style="margin:0;color:var(--muted);">Drop a <strong>HEIC/HEIF photo, MOV/M4V video, or Apple iWork file</strong>: .pages, .numbers, or .key/.keynote. iWork exports use an embedded PDF preview when available.</p>`;
-  } else if (isIwork) {
-    workspaceStage.innerHTML = `
-      <div class="grouped-panel" style="max-width:620px;margin:auto;">
-        <span class="section-cap">OFFLINE IWORK TO PDF</span>
-        <p style="margin:6px 0 10px;"><strong>${escapeHtml(f.name)}</strong> is checked entirely inside your browser.</p>
-        <p style="margin:0;color:var(--muted);">Pannavic can extract an embedded Pages, Numbers, or Keynote PDF preview directly. If the package has no preview, it will not upload it or guess at conversion. Open it in Apple Pages, Numbers, or Keynote and export as PDF for guaranteed full fidelity.</p>
-        <div style="margin-top:10px;font-size:12px;color:var(--green);font-weight:700;">Zero uploads • RAM-only processing • No cloud</div>
-      </div>`;
-  } else {
-    workspaceStage.innerHTML = `<div style="display:grid;place-items:center;min-height:220px;color:var(--muted);"><div style="text-align:center;"><strong>Ready for local conversion</strong><br><span style="font-size:13px;">Output: ${escapeHtml(state.appleExportFormat.toUpperCase())}</span></div></div>`;
-  }
-
-  document.getElementById("appleExportBtn")?.addEventListener("click", withStatusHandler(async () => {
-    setStatus("Preparing Apple file locally...");
-    try {
-      if (isIwork) {
-        const archive = await extractZipArchive(f.bytes, false, true);
-        const pdfEntries = Object.entries(archive.bin)
-          .filter(([name, bytes]) =>
-            /\.pdf$/i.test(name) &&
-            bytes.length >= 5 &&
-            String.fromCharCode(...bytes.slice(0, 5)) === "%PDF-",
-          )
-          .sort(([nameA], [nameB]) => {
-            const score = (name) =>
-              /preview|quicklook/i.test(name) ? 0 :
-              /pdf/i.test(name) ? 1 : 2;
-            return score(nameA) - score(nameB);
-          });
-        if (!pdfEntries.length) {
-          throw new Error("No embedded PDF preview was found. Pannavic cannot convert this file in-browser without one. Open it in Pages, Numbers, or Keynote and choose Export > PDF, then open the exported PDF here.");
-        }
-        const [pdfName, pdfBytes] = pdfEntries[0];
-        const baseName = f.name.replace(/\.[^.]+$/, "");
-        triggerDownload(pdfBytes, `${baseName}.pdf`, "application/pdf");
-        setStatus(`Saved ${baseName}.pdf locally (from ${pdfName}).`);
-        return;
-      }
-
-      let canvas;
-      if (isVideo) {
-        const url = URL.createObjectURL(new Blob([f.bytes], { type: f.type || "video/quicktime" }));
-        const video = document.createElement("video");
-        video.muted = true;
-        video.playsInline = true;
-        video.preload = "metadata";
-        await new Promise((resolve, reject) => {
-          video.onloadedmetadata = resolve;
-          video.onerror = () => reject(new Error("MOV/M4V preview is not supported by this browser."));
-          video.src = url;
-        });
-        await new Promise((resolve) => {
-          const seekTo = Math.min(0.1, Math.max(0, (video.duration || 1) * 0.001));
-          video.onseeked = resolve;
-          video.currentTime = seekTo;
-        });
-        canvas = document.createElement("canvas");
-        canvas.width = video.videoWidth;
-        canvas.height = video.videoHeight;
-        canvas.getContext("2d").drawImage(video, 0, 0, canvas.width, canvas.height);
-        URL.revokeObjectURL(url);
-      } else if (isHeic) {
-        const url = URL.createObjectURL(new Blob([f.bytes], { type: f.type || "image/heic" }));
-        const image = new Image();
-        await new Promise((resolve, reject) => {
-          image.onload = resolve;
-          image.onerror = () => reject(new Error("This browser cannot decode HEIC/HEIF. Open the file in macOS/iOS Photos and export as JPG first."));
-          image.src = url;
-        });
-        canvas = document.createElement("canvas");
-        canvas.width = image.naturalWidth;
-        canvas.height = image.naturalHeight;
-        canvas.getContext("2d").drawImage(image, 0, 0);
-        URL.revokeObjectURL(url);
-      } else {
-        throw new Error("Choose a HEIC/HEIF photo or MOV/M4V video.");
-      }
-
-      const baseName = f.name.replace(/\.[^.]+$/, "");
-      if (state.appleExportFormat === "pdf") {
-        await ensurePdfLib();
-        const out = await PDFDocument.create();
-        const jpg = await canvasToBlobBytes(canvas, "image/jpeg", 0.92);
-        const embedded = await out.embedJpg(jpg);
-        const page = out.addPage([embedded.width, embedded.height]);
-        page.drawImage(embedded, { x: 0, y: 0, width: embedded.width, height: embedded.height });
-        triggerDownload(await out.save(), `${baseName}.pdf`, "application/pdf");
-      } else {
-        const mime = state.appleExportFormat === "png" ? "image/png" : "image/jpeg";
-        const ext = state.appleExportFormat === "png" ? "png" : "jpg";
-        const bytes = await canvasToBlobBytes(canvas, mime, 0.92);
-        triggerDownload(bytes, `${baseName}.${ext}`, mime);
-      }
-      freeCanvas(canvas);
-      setStatus(`Converted ${f.name} locally as ${state.appleExportFormat.toUpperCase()}.`);
-    } catch (err) {
-      reportPillError();
-      setStatus(err?.message || "Unable to convert this Apple file.");
-    }
-  }));
 }
 
 // ---------------- 0A. Interactive Document Reader (PDF + DOCX + PPTX + CSV + IMG + Direct Cursor Ink/Pan) ----------------
@@ -4033,6 +3876,7 @@ async function renderReader() {
 
   state.readerCursorMode = state.readerCursorMode || "pan";
   state.readerFitMode = state.readerFitMode || "page";
+  state.readerViewMode = state.readerViewMode || "scroll";
   state.readerInkColor = state.readerInkColor || "#0A66FF";
   state.readerInkWidth = state.readerInkWidth || 3;
   state.readerHiliteColor = state.readerHiliteColor || "rgba(250, 204, 21, 0.42)";
@@ -4133,15 +3977,16 @@ async function renderReader() {
     const fitPageScale = Math.min(fitWidthScale, availableHeight / baseViewport.height);
     const fitScale =
       state.readerFitMode === "page"
-        ? Math.min(1.35, fitPageScale)
-        : Math.min(1.35, fitWidthScale);
+        ? Math.min(2.0, fitPageScale)
+        : Math.min(2.0, fitWidthScale);
     const renderScale = state.readerZoom * fitScale;
     const vp = pg.getViewport({ scale: renderScale });
-    const maxCanvasPixels = state.lowRam || OS_PROFILE.isIOS ? 4_000_000 : 16_000_000;
+    const maxCanvasPixels = state.lowRam || OS_PROFILE.isIOS ? 4_000_000 : 20_000_000;
     const maxCanvasSide = state.lowRam || OS_PROFILE.isIOS ? 4096 : 8192;
-    const dprCap = state.lowRam ? 1 : OS_PROFILE.isMac ? 2.0 : 2.5;
+    const dprCap = state.lowRam ? 1 : 3.0;
+    const baseDpr = state.lowRam ? 1 : Math.max(2.0, window.devicePixelRatio || 1);
     const dpr = Math.min(
-      window.devicePixelRatio || 1,
+      baseDpr,
       dprCap,
       Math.sqrt(maxCanvasPixels / (vp.width * vp.height)),
       maxCanvasSide / vp.width,
@@ -4216,6 +4061,8 @@ async function renderReader() {
           ["#0A66FF", "#007AFF", "Blue ink"],
           ["#0F172A", "#0F172A", "Black ink"],
           ["#DC2626", "#FF2D55", "Red ink"],
+          ["#16A34A", "#22C55E", "Green ink"],
+          ["#9333EA", "#A855F7", "Purple ink"],
         ];
 
     workspaceStage.innerHTML = `
@@ -4248,8 +4095,14 @@ async function renderReader() {
             <button class="folio-pill-btn" id="rdZoomIn" type="button" aria-label="Zoom in">+</button>
           </div>
           <button class="folio-pill-action ${state.readerFitMode === "page" ? "active" : ""}" id="rdFitBtn" type="button" title="Toggle Fit Page / Fit Width">${state.readerFitMode === "page" ? "Fit Page" : "Fit Width"}</button>
+          <div class="folio-pill-group" role="group" aria-label="Reading Mode">
+            <button class="folio-pill-action ${state.readerViewMode === "single" ? "active" : ""}" data-rd-mode="single" type="button" title="Single Page">Single</button>
+            <button class="folio-pill-action ${(state.readerViewMode || "scroll") === "scroll" ? "active" : ""}" data-rd-mode="scroll" type="button" title="Scroll Up &amp; Down">Scroll</button>
+            <button class="folio-pill-action ${state.readerViewMode === "book" ? "active" : ""}" data-rd-mode="book" type="button" title="2-Page Book Flip">Book</button>
+          </div>
         </div>
         <div class="folio-topbar-right">
+          <button class="folio-pill-action ${state.readerDockHidden ? "" : "active"}" id="rdDockToggleBtn" type="button" title="Show/Hide Annotation Dock">Dock</button>
           <label class="sr-only" for="rdToneSelect">Page tone</label>
           <select class="folio-tone-select" id="rdToneSelect" title="Page reading tone">
             <option value="normal" ${state.readerTone === "normal" ? "selected" : ""}>Normal</option>
@@ -4283,6 +4136,15 @@ async function renderReader() {
           <button class="folio-save-btn" id="saveAnnotatedPdfBtn" type="button">Save</button>
         </div>
       </header>
+      <div class="folio-quickbar" role="toolbar" aria-label="Quick PDF actions">
+        <button class="chip-btn" id="rdQuickFindBtn" type="button" title="Ctrl+F">Find</button>
+        <button class="chip-btn" id="rdQuickRotateBtn" type="button">Rotate 90&deg;</button>
+        <button class="chip-btn" data-handoff="compress" type="button">Compress KB</button>
+        <button class="chip-btn" data-handoff="printsaver" type="button">Print-Saver</button>
+        <button class="chip-btn" data-handoff="redact" type="button">Redact</button>
+        <button class="chip-btn" data-handoff="organize" type="button">Split / Merge</button>
+        <button class="chip-btn" data-handoff="integrity" type="button">AES-256 Lock</button>
+      </div>
       ${state.readerFindOpen ? `
         <div class="reader-find-bar folio-subbar" role="search" aria-label="Find text in PDF">
           <label class="sr-only" for="rdFindInput">Search PDF text</label>
@@ -4314,7 +4176,7 @@ async function renderReader() {
           <div class="reader-viewport tone-${state.readerTone} ${state.readerCursorMode === "pan" ? "mode-pan" : "mode-draw"}" id="rdViewport">
             <div class="reader-canvas-wrap" id="rdCanvasHost" style="${state.readerRotate ? `transform:rotate(${state.readerRotate}deg);` : ""}"></div>
           </div>
-          <aside class="folio-dock" role="toolbar" aria-label="Annotation tools">
+          <aside class="folio-dock" ${state.readerDockHidden ? "hidden" : ""} role="toolbar" aria-label="Annotation tools">
             <button class="folio-tool-btn ${state.readerCursorMode === "pan" ? "active" : ""}" aria-pressed="${state.readerCursorMode === "pan"}" data-rcur="pan" type="button" title="Hand / Pan" aria-label="Hand tool">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 11V6a2 2 0 0 0-4 0v4"/><path d="M14 10V4a2 2 0 0 0-4 0v6"/><path d="M10 10.5V6a2 2 0 0 0-4 0v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.9-5.9-2.5L3.3 16a2 2 0 0 1 2.8-2.8L8 15"/></svg>
             </button>
@@ -4400,7 +4262,127 @@ async function renderReader() {
     });
 
     const vpEl = document.getElementById("rdViewport");
-    document.getElementById("rdCanvasHost").appendChild(c);
+    const canvasHost = document.getElementById("rdCanvasHost");
+    if (state.readerViewMode === "scroll") {
+      const stack = document.createElement("div");
+      stack.className = "folio-scroll-stack";
+      const pageW = Math.round(vp.width);
+      const pageH = Math.round(vp.height);
+      const lruOrder = [];
+      const wrap1 = document.createElement("div");
+      wrap1.className = "folio-scroll-page";
+      wrap1.dataset.pageNum = String(state.readerPage);
+      wrap1.style.width = `${pageW}px`;
+      wrap1.style.minHeight = `${pageH}px`;
+      wrap1.appendChild(c);
+      lruOrder.push(wrap1);
+      stack.appendChild(wrap1);
+      canvasHost.appendChild(stack);
+      const slots = [wrap1];
+      for (let pNum = 1; pNum <= pdfDoc.numPages; pNum++) {
+        if (pNum === state.readerPage) continue;
+        const slot = document.createElement("div");
+        slot.className = "folio-scroll-page";
+        slot.dataset.pageNum = String(pNum);
+        slot.style.width = `${pageW}px`;
+        slot.style.minHeight = `${pageH}px`;
+        if (pNum < state.readerPage) stack.insertBefore(slot, wrap1);
+        else stack.appendChild(slot);
+        slots.push(slot);
+      }
+      let ioReady = false;
+      setTimeout(() => { ioReady = true; }, 140);
+      const io = new IntersectionObserver((entries) => {
+        if (renderGeneration !== readerRenderGeneration) { io.disconnect(); return; }
+        for (const ent of entries) {
+          const targetSlot = ent.target;
+          const pageNo = Number(targetSlot.dataset.pageNum);
+          if (!ent.isIntersecting) continue;
+          const jumpInp = document.getElementById("rdPageJump");
+          if (ioReady && ent.intersectionRatio > 0.35 && jumpInp && document.activeElement !== jumpInp) {
+            jumpInp.value = String(pageNo);
+            state.readerPage = pageNo;
+          }
+          if (targetSlot.firstElementChild) continue;
+          (async () => {
+            try {
+              const pObj = await pdfDoc.getPage(pageNo);
+              if (renderGeneration !== readerRenderGeneration) return;
+              const pVp = pObj.getViewport({ scale: renderScale });
+              const sc = document.createElement("canvas");
+              sc.width = Math.max(1, Math.round(pVp.width * dpr));
+              sc.height = Math.max(1, Math.round(pVp.height * dpr));
+              sc.style.width = `${Math.round(pVp.width)}px`;
+              sc.style.height = "auto";
+              await pObj.render({ canvasContext: sc.getContext("2d"), viewport: pVp, transform: dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : null }).promise;
+              if (renderGeneration !== readerRenderGeneration) return;
+              targetSlot.replaceChildren(sc);
+              lruOrder.push(targetSlot);
+              while (lruOrder.length > 7) {
+                const oldest = lruOrder.shift();
+                if (oldest && oldest !== targetSlot && oldest.dataset.pageNum !== String(state.readerPage)) {
+                  oldest.replaceChildren();
+                }
+              }
+            } catch {}
+          })();
+        }
+      }, { root: vpEl, rootMargin: "650px 0px", threshold: [0.01, 0.4] });
+      slots.forEach((s) => io.observe(s));
+      if (state.readerPage > 1) {
+        requestAnimationFrame(() => wrap1.scrollIntoView({ block: "start", behavior: "auto" }));
+      }
+    } else if (state.readerViewMode === "book") {
+      const spread = document.createElement("div");
+      spread.className = `folio-book-spread ${state._bookFlipDir === "next" ? "flip-next" : state._bookFlipDir === "prev" ? "flip-prev" : ""}`;
+      state._bookFlipDir = "";
+      spread.appendChild(c);
+      if (state.readerPage + 1 <= pdfDoc.numPages) {
+        const rightSlot = document.createElement("div");
+        rightSlot.className = "folio-scroll-page";
+        spread.appendChild(rightSlot);
+        (async () => {
+          try {
+            const p2 = await pdfDoc.getPage(state.readerPage + 1);
+            if (renderGeneration !== readerRenderGeneration) return;
+            const p2Vp = p2.getViewport({ scale: renderScale * 0.72 });
+            c.style.width = `${Math.round(vp.width * 0.72)}px`;
+            const c2 = document.createElement("canvas");
+            c2.width = Math.max(1, Math.round(p2Vp.width * dpr));
+            c2.height = Math.max(1, Math.round(p2Vp.height * dpr));
+            c2.style.width = `${Math.round(p2Vp.width)}px`;
+            c2.style.height = "auto";
+            await p2.render({ canvasContext: c2.getContext("2d"), viewport: p2Vp, transform: dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : null }).promise;
+            if (renderGeneration === readerRenderGeneration) rightSlot.appendChild(c2);
+          } catch {}
+        })();
+      }
+      canvasHost.appendChild(spread);
+    } else {
+      canvasHost.appendChild(c);
+    }
+    workspaceStage.querySelectorAll("[data-rd-mode]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.readerViewMode = btn.dataset.rdMode || "scroll";
+        renderReader();
+      });
+    });
+    document.getElementById("rdDockToggleBtn")?.addEventListener("click", () => {
+      state.readerDockHidden = !state.readerDockHidden;
+      renderReader();
+    });
+    document.getElementById("rdQuickFindBtn")?.addEventListener("click", () => document.getElementById("rdFindToggle")?.click());
+    document.getElementById("rdQuickRotateBtn")?.addEventListener("click", () => document.getElementById("rdRotateBtn")?.click());
+    let lastWheelZoomMs = 0;
+    vpEl?.addEventListener("wheel", (ev) => {
+      if (!ev.ctrlKey) return;
+      ev.preventDefault();
+      const now = Date.now();
+      if (now - lastWheelZoomMs < 180) return;
+      lastWheelZoomMs = now;
+      if (ev.deltaY < 0) document.getElementById("rdZoomIn")?.click();
+      else document.getElementById("rdZoomOut")?.click();
+    }, { passive: false });
     if (readerFullscreenBtn)
       document
         .getElementById("readerFullscreenSlot")
@@ -4686,8 +4668,14 @@ async function renderReader() {
     });
     workspaceStage.querySelectorAll("[data-ink-swatch]").forEach((btn) => {
       btn.addEventListener("click", () => {
-        if (state.readerCursorMode === "hilite") state.readerHiliteColor = btn.dataset.inkSwatch;
-        else state.readerInkColor = btn.dataset.inkSwatch;
+        if (state.readerCursorMode === "hilite") {
+          state.readerHiliteColor = btn.dataset.inkSwatch;
+        } else {
+          state.readerInkColor = btn.dataset.inkSwatch;
+          if (state.readerCursorMode === "pan" || state.readerCursorMode === "erase") {
+            state.readerCursorMode = "draw";
+          }
+        }
         renderReader();
       });
     });
@@ -4705,6 +4693,7 @@ async function renderReader() {
 
     // Direct Cursor / Touch Panning, Eraser & Freehand Drawing
     let panStart = null;
+    let dragTextNote = null;
     let activeStroke = null;
     let isErasing = false;
     const eraseAtPoint = (nx, ny) => {
@@ -4749,6 +4738,15 @@ async function renderReader() {
         };
         img.src = state.readerSigUrl;
       } else if (state.readerCursorMode === "pan") {
+        const b = c.getBoundingClientRect();
+        const nx = (e.clientX - b.left) / b.width;
+        const ny = (e.clientY - b.top) / b.height;
+        const hitTxt = (state.readerTexts[state.readerPage] || []).find((t) => Math.abs(nx - t.x) < 0.14 && Math.abs(ny - t.y) < 0.045);
+        if (hitTxt) {
+          dragTextNote = { item: hitTxt, dx: nx - hitTxt.x, dy: ny - hitTxt.y };
+          c.setPointerCapture(e.pointerId);
+          return;
+        }
         panStart = {
           x: e.clientX,
           y: e.clientY,
@@ -4760,6 +4758,12 @@ async function renderReader() {
         const b = c.getBoundingClientRect();
         const nx = Math.max(0.02, Math.min(0.92, (e.clientX - b.left) / b.width));
         const ny = Math.max(0.02, Math.min(0.94, (e.clientY - b.top) / b.height));
+        const hitTxt = (state.readerTexts[state.readerPage] || []).find((t) => Math.abs(nx - t.x) < 0.14 && Math.abs(ny - t.y) < 0.045);
+        if (hitTxt) {
+          dragTextNote = { item: hitTxt, dx: nx - hitTxt.x, dy: ny - hitTxt.y };
+          c.setPointerCapture(e.pointerId);
+          return;
+        }
         const host = document.getElementById("rdCanvasHost");
         if (!host) return;
         host.querySelector(".reader-text-float")?.remove();
@@ -4819,7 +4823,12 @@ async function renderReader() {
       }
     });
     c.addEventListener("pointermove", (e) => {
-      if (panStart) {
+      if (dragTextNote) {
+        const b = c.getBoundingClientRect();
+        dragTextNote.item.x = Math.max(0.02, Math.min(0.92, (e.clientX - b.left) / b.width - dragTextNote.dx));
+        dragTextNote.item.y = Math.max(0.02, Math.min(0.96, (e.clientY - b.top) / b.height - dragTextNote.dy));
+        repaintReaderCanvas();
+      } else if (panStart) {
         vpEl.scrollLeft = panStart.sl - (e.clientX - panStart.x);
         vpEl.scrollTop = panStart.st - (e.clientY - panStart.y);
       } else if (isErasing) {
@@ -4835,6 +4844,12 @@ async function renderReader() {
       }
     });
     c.addEventListener("pointerup", () => {
+      if (dragTextNote) {
+        dragTextNote = null;
+        setStatus(`Moved text note on Page ${state.readerPage}.`);
+        repaintReaderCanvas();
+        return;
+      }
       panStart = null;
       isErasing = false;
       if (activeStroke && activeStroke.pts.length > 1) {
@@ -4903,12 +4918,16 @@ async function renderReader() {
     })();
 
     document.getElementById("rdPrev")?.addEventListener("click", () => {
-      state.readerPage--;
+      const step = state.readerViewMode === "book" ? 2 : 1;
+      state.readerPage = Math.max(1, state.readerPage - step);
+      state._bookFlipDir = "prev";
       state.readerTextOut = "";
       renderReader();
     });
     document.getElementById("rdNext")?.addEventListener("click", () => {
-      state.readerPage++;
+      const step = state.readerViewMode === "book" ? 2 : 1;
+      state.readerPage = Math.min(pdfDoc.numPages, state.readerPage + step);
+      state._bookFlipDir = "next";
       state.readerTextOut = "";
       renderReader();
     });
@@ -6725,6 +6744,7 @@ async function renderRedact() {
       <input id="stampInput" type="text" placeholder="e.g. CONFIDENTIAL" value="${escapeHtml(state.redactStampText)}" />
     </div>
     <button class="btn-secondary" id="undoRectBtn" type="button" ${pdfDoc && pageBoxCount ? "" : "disabled"}>Undo last box</button>
+    <button class="btn-secondary" id="autoPiiRedactBtn" type="button" style="margin-top:6px;" ${pdfDoc ? "" : "disabled"}>Auto-Mark Emails &amp; Phones (Page)</button>
     <details class="redact-coordinate-controls" ${pdfDoc ? "" : "hidden"}>
       <summary>Keyboard / precise box controls</summary>
       <p>Enter the box position and size as percentages of this page.</p>
@@ -6737,11 +6757,32 @@ async function renderRedact() {
       <button class="btn-secondary" id="addCoordinateRedactionBtn" type="button" ${pdfDoc ? "" : "disabled"}>Add blackout box</button>
     </details>
     <button class="btn-primary" id="exportRedactBtn" type="button" ${pdfDoc ? "" : "disabled"}>Flatten &amp; download PDF</button>
-    <p class="tool-privacy-note">The export is image-based: text will not be selectable or searchable. It rasterizes pages at a minimum of 200 DPI and verifies that no text remains extractable. Inspect the saved file in another viewer; do not rely on this beta for legal or highly sensitive redaction.</p>
+    <p class="tool-privacy-note">Permanently blacks out selected areas and removes underlying text from the exported PDF.</p>
   `;
 
   document.getElementById("stampInput")?.addEventListener("input", (e) => {
     state.redactStampText = e.target.value;
+  });
+  document.getElementById("autoPiiRedactBtn")?.addEventListener("click", async () => {
+    if (!pdfDoc) return;
+    const pg = await pdfDoc.getPage(state.redactPage);
+    const vp = pg.getViewport({ scale: 1 });
+    const tc = await pg.getTextContent();
+    const piiRe = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}|(\+?\d[\d\s\-()]{7,}\d)/i;
+    state.redactRects[state.redactPage] = state.redactRects[state.redactPage] || [];
+    let added = 0;
+    for (const item of tc.items || []) {
+      if (!item.str || !piiRe.test(item.str)) continue;
+      const [, , , , tx, ty] = item.transform;
+      const x = Math.max(0, tx / vp.width);
+      const y = Math.max(0, 1 - (ty + (item.height || 12)) / vp.height);
+      const w = Math.min(1 - x, Math.max(0.06, (item.width || 60) / vp.width));
+      const h = Math.min(1 - y, Math.max(0.025, ((item.height || 12) * 1.35) / vp.height));
+      state.redactRects[state.redactPage].push({ x, y, w, h });
+      added++;
+    }
+    showToast(added ? `Marked ${added} PII item(s) on Page ${state.redactPage}.` : "No email/phone patterns found on this page.", "info");
+    if (added) renderRedact();
   });
   document.getElementById("undoRectBtn")?.addEventListener("click", () => {
     const list = state.redactRects[state.redactPage];
@@ -6870,6 +6911,7 @@ async function renderRedact() {
   });
 
   let dragStart = null;
+  let activeRedactEdit = null; // { mode: 'move' | 'resize', rect, dx, dy }
   function getNorm(ev) {
     const bounds = c.getBoundingClientRect();
     return {
@@ -6879,11 +6921,36 @@ async function renderRedact() {
   }
   c.addEventListener("pointerdown", (e) => {
     c.setPointerCapture(e.pointerId);
-    dragStart = getNorm(e);
+    const pt = getNorm(e);
+    const list = state.redactRects[state.redactPage] || [];
+    for (let i = list.length - 1; i >= 0; i--) {
+      const r = list[i];
+      if (Math.abs(pt.x - (r.x + r.w)) < 0.025 && Math.abs(pt.y - (r.y + r.h)) < 0.025) {
+        activeRedactEdit = { mode: "resize", rect: r };
+        return;
+      }
+      if (pt.x >= r.x && pt.x <= r.x + r.w && pt.y >= r.y && pt.y <= r.y + r.h) {
+        activeRedactEdit = { mode: "move", rect: r, dx: pt.x - r.x, dy: pt.y - r.y };
+        return;
+      }
+    }
+    dragStart = pt;
   });
   c.addEventListener("pointermove", (e) => {
-    if (!dragStart) return;
     const cur = getNorm(e);
+    if (activeRedactEdit) {
+      const r = activeRedactEdit.rect;
+      if (activeRedactEdit.mode === "move") {
+        r.x = Math.max(0, Math.min(1 - r.w, cur.x - activeRedactEdit.dx));
+        r.y = Math.max(0, Math.min(1 - r.h, cur.y - activeRedactEdit.dy));
+      } else {
+        r.w = Math.max(0.02, Math.min(1 - r.x, cur.x - r.x));
+        r.h = Math.max(0.015, Math.min(1 - r.y, cur.y - r.y));
+      }
+      redraw();
+      return;
+    }
+    if (!dragStart) return;
     redraw({
       x: Math.min(dragStart.x, cur.x),
       y: Math.min(dragStart.y, cur.y),
@@ -6892,6 +6959,12 @@ async function renderRedact() {
     });
   });
   c.addEventListener("pointerup", (e) => {
+    if (activeRedactEdit) {
+      activeRedactEdit = null;
+      setStatus("Updated redaction box position/size.");
+      redraw();
+      return;
+    }
     if (!dragStart) return;
     const cur = getNorm(e);
     const rect = {
@@ -8041,7 +8114,7 @@ async function renderIntegrity() {
       <div class="stat-row"><span>Document processing</span><strong style="color:var(--green);">In this browser</strong></div>
       <button class="btn-secondary" id="shredSessionBtn" style="margin-top:8px;width:100%;" type="button" ${f ? "" : "disabled"}>Shred Session RAM</button>
     </div>
-    <p class="tool-privacy-note">AES-256 encryption requires a compatible PDF reader. Use a strong, unique password; weak passwords may be guessed or cracked. Permission restrictions are not enforced by every viewer. Do not rely on this beta for legal or highly sensitive documents.</p>
+    <p class="tool-privacy-note">Locks your PDF with a strong password right on your device.</p>
   `;
 
   if (!f) {
