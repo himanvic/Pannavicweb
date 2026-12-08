@@ -1,0 +1,23 @@
+# Pannavic Web
+
+> Offline-first PDF, Office, and image studio that processes every file locally inside your browser with zero server uploads (`connect-src 'none'`).
+
+Pannavic Web runs entirely on-device using WebAssembly and local browser workers. Once assets are cached on first visit, every tool works offline.
+
+## Offline Tools
+
+- [Interactive Document Reader](https://pannavicweb.pages.dev/?tool=reader): Read, scroll, flip, search, annotate, highlight, stamp signatures, and save PDFs, Office files, and images locally.
+- [Compress PDF to Target KB](https://pannavicweb.pages.dev/?tool=compress): Shrink PDFs to exact upload limits (e.g., 100 KB, 200 KB, 500 KB) on-device.
+- [Print-Saver Dark Slide Fix](https://pannavicweb.pages.dev/?tool=printsaver): Convert dark-background slides into crisp white or greyscale pages for printing.
+- [Convert & Export](https://pannavicweb.pages.dev/?tool=convert): Convert DOCX, PPTX, XLSX, CSV, and images to PDF, or export PDF pages as JPG/PNG.
+- [2-Side ID Card -> A4](https://pannavicweb.pages.dev/?tool=idcard): Place front and back ID scans onto a single printable A4 sheet.
+- [True Pixel Redact](https://pannavicweb.pages.dev/?tool=redact): Draw, move, resize, or auto-mark blackout boxes and flatten pages so underlying text cannot be copied.
+- [Merge, Split & Rotate](https://pannavicweb.pages.dev/?tool=organize): Combine PDFs and images, reorder visually, rotate, and export.
+- [Side-by-Side Compare](https://pannavicweb.pages.dev/?tool=compare): Compare two PDFs page by page locally.
+- [AES-256 PDF Lock, Scrub & Verify](https://pannavicweb.pages.dev/?tool=integrity): Password-protect or unlock PDFs locally with standard AES-256 encryption, purge metadata, and verify SHA-256 hashes.
+
+## Documentation & Trust
+
+- [Security Architecture](https://pannavicweb.pages.dev/security): Technical breakdown of the offline, zero-upload CSP and WebAssembly execution model.
+- [Browser Compatibility](https://pannavicweb.pages.dev/compatibility): Supported browsers, formats, and offline PWA notes.
+- [Third-Party Notices](https://pannavicweb.pages.dev/THIRD_PARTY_NOTICES.md): Licenses for bundled local libraries.
