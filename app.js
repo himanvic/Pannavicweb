@@ -1865,6 +1865,17 @@ function mediaMime(path) {
   return "image/jpeg";
 }
 
+function findArchiveKeyCI(map, targetPath) {
+  if (!map || !targetPath) return null;
+  if (map[targetPath]) return targetPath;
+  const norm = String(targetPath).replace(/\\/g, "/").toLowerCase();
+  return Object.keys(map).find((k) => k.replace(/\\/g, "/").toLowerCase() === norm) || null;
+}
+
+function getFirstLocal(root, tag) {
+  return getXmlByLocalName(root, tag)[0] || null;
+}
+
 function parseThemeColors(xmlMap) {
   const theme = {
     dk1: "#111827",
@@ -1882,15 +1893,16 @@ function parseThemeColors(xmlMap) {
     accent5: "#0d9488",
     accent6: "#ea580c",
   };
-  const tXml = xmlMap["ppt/theme/theme1.xml"];
+  const themeKey = Object.keys(xmlMap || {}).find((k) => /^ppt\/theme\/theme\d*\.xml$/i.test(k.replace(/\\/g, "/")));
+  const tXml = themeKey ? xmlMap[themeKey] : null;
   if (!tXml) return theme;
   const doc = safeParseXml(tXml);
-  const clrScheme = doc?.getElementsByTagName("a:clrScheme")[0];
+  const clrScheme = getFirstLocal(doc, "clrScheme");
   if (!clrScheme) return theme;
   for (const ch of clrScheme.children) {
     const key = ch.tagName.split(":").pop();
-    const srgb = ch.getElementsByTagName("a:srgbClr")[0]?.getAttribute("val");
-    const sys = ch.getElementsByTagName("a:sysClr")[0]?.getAttribute("lastClr");
+    const srgb = getFirstLocal(ch, "srgbClr")?.getAttribute("val");
+    const sys = getFirstLocal(ch, "sysClr")?.getAttribute("lastClr");
     const hex = srgb ? `#${srgb}` : sys ? `#${sys}` : null;
     if (hex) theme[key] = safeCssColor(hex, theme[key] || "#111827");
   }
@@ -1901,26 +1913,61 @@ function parseThemeColors(xmlMap) {
   return theme;
 }
 
+function applyOoxmlColorMods(hex, clrNode) {
+  if (!hex || !clrNode) return hex;
+  const clean = hex.replace("#", "");
+  if (clean.length !== 6) return hex;
+  let r = parseInt(clean.slice(0, 2), 16);
+  let g = parseInt(clean.slice(2, 4), 16);
+  let b = parseInt(clean.slice(4, 6), 16);
+  const lumModEl = getFirstLocal(clrNode, "lumMod");
+  const lumOffEl = getFirstLocal(clrNode, "lumOff");
+  const tintEl = getFirstLocal(clrNode, "tint");
+  const shadeEl = getFirstLocal(clrNode, "shade");
+  if (lumModEl || lumOffEl) {
+    const mod = lumModEl ? Number(lumModEl.getAttribute("val") || 100000) / 100000 : 1;
+    const off = lumOffEl ? Number(lumOffEl.getAttribute("val") || 0) / 100000 : 0;
+    r = Math.round(Math.max(0, Math.min(255, r * mod + 255 * off)));
+    g = Math.round(Math.max(0, Math.min(255, g * mod + 255 * off)));
+    b = Math.round(Math.max(0, Math.min(255, b * mod + 255 * off)));
+  }
+  if (tintEl) {
+    const t = Number(tintEl.getAttribute("val") || 100000) / 100000;
+    r = Math.round(r * t + 255 * (1 - t));
+    g = Math.round(g * t + 255 * (1 - t));
+    b = Math.round(b * t + 255 * (1 - t));
+  }
+  if (shadeEl) {
+    const s = Number(shadeEl.getAttribute("val") || 100000) / 100000;
+    r = Math.round(r * s);
+    g = Math.round(g * s);
+    b = Math.round(b * s);
+  }
+  return `#${[r, g, b].map((c) => Math.max(0, Math.min(255, c)).toString(16).padStart(2, "0")).join("")}`;
+}
+
 function resolveColorNode(containerEl, theme) {
   if (!containerEl) return null;
-  const srgb = containerEl
-    .getElementsByTagName("a:srgbClr")[0]
-    ?.getAttribute("val");
-  if (srgb) return safeCssColor(`#${srgb}`, null);
-  const sch = containerEl
-    .getElementsByTagName("a:schemeClr")[0]
-    ?.getAttribute("val");
-  if (sch && theme[sch]) return safeCssColor(theme[sch], null);
+  const srgbNode = getFirstLocal(containerEl, "srgbClr");
+  const srgb = srgbNode?.getAttribute("val");
+  if (srgb) return safeCssColor(applyOoxmlColorMods(`#${srgb}`, srgbNode), null);
+  const schNode = getFirstLocal(containerEl, "schemeClr");
+  const sch = schNode?.getAttribute("val");
+  if (sch && theme[sch]) return safeCssColor(applyOoxmlColorMods(theme[sch], schNode), null);
+  const prstNode = getFirstLocal(containerEl, "prstClr");
+  const prst = prstNode?.getAttribute("val");
+  if (prst === "white") return "#ffffff";
+  if (prst === "black") return "#000000";
   return null;
 }
 
 function resolveFillCss(containerEl, theme) {
   if (!containerEl) return null;
-  const solid = containerEl.getElementsByTagName("a:solidFill")[0];
+  const solid = getFirstLocal(containerEl, "solidFill");
   if (solid) return resolveColorNode(solid, theme);
-  const grad = containerEl.getElementsByTagName("a:gradFill")[0];
+  const grad = getFirstLocal(containerEl, "gradFill");
   if (grad) {
-    const stops = Array.from(grad.getElementsByTagName("a:gs"))
+    const stops = getXmlByLocalName(grad, "gs")
       .map((gs) => resolveColorNode(gs, theme))
       .filter(Boolean);
     if (stops.length >= 2)
@@ -1949,14 +1996,12 @@ function parseLayoutPlaceholders(layoutXml) {
   if (!layoutXml) return map;
   const doc = safeParseXml(layoutXml);
   if (!doc) return map;
-  for (const sp of doc.getElementsByTagName("p:sp")) {
-    const phType =
-      sp.getElementsByTagName("p:ph")[0]?.getAttribute("type") ||
-      sp.getElementsByTagName("p:ph")[0]?.getAttribute("idx") ||
-      "";
-    const xfrm = sp.getElementsByTagName("a:xfrm")[0];
-    const off = xfrm?.getElementsByTagName("a:off")[0];
-    const ext = xfrm?.getElementsByTagName("a:ext")[0];
+  for (const sp of getXmlByLocalName(doc, "sp")) {
+    const ph = getFirstLocal(sp, "ph");
+    const phType = ph?.getAttribute("type") || ph?.getAttribute("idx") || "";
+    const xfrm = getFirstLocal(sp, "xfrm");
+    const off = getFirstLocal(xfrm, "off");
+    const ext = getFirstLocal(xfrm, "ext");
     if (phType && off && ext) {
       map[phType] = {
         x: Number(off.getAttribute("x") || 0),
@@ -1972,19 +2017,30 @@ function parseLayoutPlaceholders(layoutXml) {
 function parseVisualPptx(archive) {
   let slideW = 12192000;
   let slideH = 6858000;
-  const presXml = archive.xml["ppt/presentation.xml"];
+  const presKey = findArchiveKeyCI(archive.xml, "ppt/presentation.xml");
+  const presXml = presKey ? archive.xml[presKey] : null;
+  let orderedSlideKeys = [];
   if (presXml) {
     const pdoc = safeParseXml(presXml);
-    const sz = pdoc?.getElementsByTagName("p:sldSz")[0];
+    const sz = getFirstLocal(pdoc, "sldSz");
     if (sz) {
       slideW = Number(sz.getAttribute("cx")) || slideW;
       slideH = Number(sz.getAttribute("cy")) || slideH;
     }
+    const presRelsKey = findArchiveKeyCI(archive.xml, "ppt/_rels/presentation.xml.rels");
+    const presRels = presRelsKey ? parseRelsMap(archive.xml[presRelsKey], "ppt") : {};
+    for (const sId of getXmlByLocalName(pdoc, "sldId")) {
+      const rId = sId.getAttribute("r:id") || sId.getAttributeNS("http://schemas.openxmlformats.org/officeDocument/2006/relationships", "id");
+      const target = rId ? findArchiveKeyCI(archive.xml, presRels[rId]) : null;
+      if (target) orderedSlideKeys.push(target);
+    }
   }
-  const theme = parseThemeColors(archive.xml);
-  const slideKeys = Object.keys(archive.xml)
-    .filter((k) => /^ppt\/slides\/slide\d+\.xml$/i.test(k))
-    .sort((a, b) => Number(a.match(/\d+/)[0]) - Number(b.match(/\d+/)[0]));
+  const baseTheme = parseThemeColors(archive.xml);
+  const slideKeys = orderedSlideKeys.length
+    ? orderedSlideKeys
+    : Object.keys(archive.xml)
+        .filter((k) => /^ppt\/slides\/slide\d+\.xml$/i.test(k.replace(/\\/g, "/")))
+        .sort((a, b) => Number(a.match(/\d+/)[0]) - Number(b.match(/\d+/)[0]));
 
   const defaultPhBox = (type) => {
     if (type === "ctrTitle") return { x: 0.08, y: 0.25, w: 0.84, h: 0.24 };
@@ -1997,39 +2053,58 @@ function parseVisualPptx(archive) {
 
   const slides = slideKeys.map((key, idx) => {
     const slideFile = key.split("/").pop();
-    const rels = parseRelsMap(
-      archive.xml[`ppt/slides/_rels/${slideFile}.rels`],
-      "ppt/slides",
-    );
-    const layoutPath = Object.values(rels).find((p) => /slideLayout/i.test(p));
-    const layoutPh = layoutPath
-      ? parseLayoutPlaceholders(archive.xml[layoutPath])
-      : {};
+    const sRelsKey = findArchiveKeyCI(archive.xml, `ppt/slides/_rels/${slideFile}.rels`);
+    const rels = sRelsKey ? parseRelsMap(archive.xml[sRelsKey], "ppt/slides") : {};
+    const layoutRaw = Object.values(rels).find((p) => /slideLayout/i.test(p));
+    const layoutPath = layoutRaw ? findArchiveKeyCI(archive.xml, layoutRaw) : null;
+    const layoutFile = layoutPath ? layoutPath.split("/").pop() : "";
+    const lRelsKey = layoutFile ? findArchiveKeyCI(archive.xml, `ppt/slideLayouts/_rels/${layoutFile}.rels`) : null;
+    const layoutRels = lRelsKey ? parseRelsMap(archive.xml[lRelsKey], "ppt/slideLayouts") : {};
+    const masterRaw = Object.values(layoutRels).find((p) => /slideMaster/i.test(p));
+    const masterPath = masterRaw ? findArchiveKeyCI(archive.xml, masterRaw) : findArchiveKeyCI(archive.xml, "ppt/slideMasters/slideMaster1.xml");
+    const masterFile = masterPath ? masterPath.split("/").pop() : "";
+    const mRelsKey = masterFile ? findArchiveKeyCI(archive.xml, `ppt/slideMasters/_rels/${masterFile}.rels`) : null;
+    const masterRels = mRelsKey ? parseRelsMap(archive.xml[mRelsKey], "ppt/slideMasters") : {};
+
     const doc = safeParseXml(archive.xml[key]);
+    const layoutDoc = layoutPath ? safeParseXml(archive.xml[layoutPath]) : null;
+    const masterDoc = masterPath ? safeParseXml(archive.xml[masterPath]) : null;
+
+    const theme = { ...baseTheme };
+    const clrMap = getFirstLocal(masterDoc, "clrMap");
+    if (clrMap) {
+      for (const attr of Array.from(clrMap.attributes || [])) {
+        if (theme[attr.value]) theme[attr.name] = theme[attr.value];
+      }
+    }
+    const layoutPh = layoutPath ? parseLayoutPlaceholders(archive.xml[layoutPath]) : {};
+    const masterPh = masterPath ? parseLayoutPlaceholders(archive.xml[masterPath]) : {};
 
     let bgColor = theme.bg1 || "#ffffff";
-    const bgNode =
-      doc?.getElementsByTagName("p:bg")[0] ||
-      (layoutPath &&
-        safeParseXml(archive.xml[layoutPath])?.getElementsByTagName("p:bg")[0]);
-    if (bgNode) {
-      const resolvedBg =
-        resolveFillCss(bgNode, theme) || resolveColorNode(bgNode, theme);
-      if (resolvedBg) bgColor = resolvedBg;
+    let bgMediaPath = "";
+    const bgSources = [
+      { node: getFirstLocal(doc, "bg"), relMap: rels },
+      { node: getFirstLocal(layoutDoc, "bg"), relMap: layoutRels },
+      { node: getFirstLocal(masterDoc, "bg"), relMap: masterRels },
+    ];
+    for (const src of bgSources) {
+      if (!src.node) continue;
+      const blip = getFirstLocal(src.node, "blip");
+      const rId = blip?.getAttribute("r:embed") || blip?.getAttributeNS("http://schemas.openxmlformats.org/officeDocument/2006/relationships", "embed");
+      if (rId && src.relMap[rId]) {
+        const mKey = findArchiveKeyCI(archive.index, src.relMap[rId]);
+        if (mKey) { bgMediaPath = mKey; break; }
+      }
+      const resolvedBg = resolveFillCss(src.node, theme) || resolveColorNode(src.node, theme);
+      if (resolvedBg) { bgColor = resolvedBg; break; }
     }
 
     const elements = [];
-    function resolveBox(
-      xfrmEl,
-      phType,
-      cx = 0,
-      cy = 0,
-      cw = slideW,
-      ch = slideH,
-    ) {
-      const off = xfrmEl?.getElementsByTagName("a:off")[0];
-      const ext = xfrmEl?.getElementsByTagName("a:ext")[0];
-      if (off && ext) {
+    function resolveBox(xfrmEl, phType, cx = 0, cy = 0, cw = slideW, ch = slideH) {
+      const off = getFirstLocal(xfrmEl, "off");
+      const ext = getFirstLocal(xfrmEl, "ext");
+      const rot = Number(xfrmEl?.getAttribute("rot") || 0) / 60000;
+      if (off && ext && cw > 0 && ch > 0) {
         const ox = Number(off.getAttribute("x") || 0);
         const oy = Number(off.getAttribute("y") || 0);
         const ocx = Number(ext.getAttribute("cx") || 0);
@@ -2039,162 +2114,92 @@ function parseVisualPptx(archive) {
           y: (oy - cy) / ch,
           w: Math.max(0.008, ocx / cw),
           h: Math.max(0.008, ocy / ch),
+          rot,
         };
       }
-      if (phType && layoutPh[phType]) {
-        const lp = layoutPh[phType];
-        return {
-          x: lp.x / slideW,
-          y: lp.y / slideH,
-          w: lp.cx / slideW,
-          h: lp.cy / slideH,
-        };
+      const phRec = (phType && layoutPh[phType]) || (phType && masterPh[phType]);
+      if (phRec) {
+        return { x: phRec.x / slideW, y: phRec.y / slideH, w: phRec.cx / slideW, h: phRec.cy / slideH, rot };
       }
-      return defaultPhBox(phType);
+      return { ...defaultPhBox(phType), rot };
     }
 
-    function walkNodes(
-      containerEl,
-      gx = 0,
-      gy = 0,
-      gw = 1,
-      gh = 1,
-      cx = 0,
-      cy = 0,
-      cw = slideW,
-      ch = slideH,
-    ) {
+    function walkNodes(containerEl, gx = 0, gy = 0, gw = 1, gh = 1, cx = 0, cy = 0, cw = slideW, ch = slideH) {
       if (!containerEl) return;
       for (const child of containerEl.children) {
-        const tag = child.tagName;
-        if (tag === "p:grpSp") {
-          const gXfrm = child
-            .getElementsByTagName("p:grpSpPr")[0]
-            ?.getElementsByTagName("a:xfrm")[0];
-          const off = gXfrm?.getElementsByTagName("a:off")[0];
-          const ext = gXfrm?.getElementsByTagName("a:ext")[0];
-          const chOff = gXfrm?.getElementsByTagName("a:chOff")[0];
-          const chExt = gXfrm?.getElementsByTagName("a:chExt")[0];
-          if (off && ext) {
-            const nx =
-              gx + ((Number(off.getAttribute("x") || 0) - cx) / cw) * gw;
-            const ny =
-              gy + ((Number(off.getAttribute("y") || 0) - cy) / ch) * gh;
+        const tag = child.tagName.split(":").pop();
+        if (tag === "grpSp") {
+          const gXfrm = getFirstLocal(getFirstLocal(child, "grpSpPr"), "xfrm");
+          const off = getFirstLocal(gXfrm, "off");
+          const ext = getFirstLocal(gXfrm, "ext");
+          const chOff = getFirstLocal(gXfrm, "chOff");
+          const chExt = getFirstLocal(gXfrm, "chExt");
+          if (off && ext && cw > 0 && ch > 0) {
+            const nx = gx + ((Number(off.getAttribute("x") || 0) - cx) / cw) * gw;
+            const ny = gy + ((Number(off.getAttribute("y") || 0) - cy) / ch) * gh;
             const nw = (Number(ext.getAttribute("cx") || cw) / cw) * gw;
             const nh = (Number(ext.getAttribute("cy") || ch) / ch) * gh;
             const nextCx = chOff ? Number(chOff.getAttribute("x") || 0) : cx;
             const nextCy = chOff ? Number(chOff.getAttribute("y") || 0) : cy;
-            const nextCw = chExt
-              ? Math.max(1, Number(chExt.getAttribute("cx") || cw))
-              : cw;
-            const nextCh = chExt
-              ? Math.max(1, Number(chExt.getAttribute("cy") || ch))
-              : ch;
+            const nextCw = chExt ? Math.max(1, Number(chExt.getAttribute("cx") || cw)) : cw;
+            const nextCh = chExt ? Math.max(1, Number(chExt.getAttribute("cy") || ch)) : ch;
             walkNodes(child, nx, ny, nw, nh, nextCx, nextCy, nextCw, nextCh);
           } else {
             walkNodes(child, gx, gy, gw, gh, cx, cy, cw, ch);
           }
-        } else if (tag === "p:sp") {
-          const ph = child.getElementsByTagName("p:ph")[0];
-          const phType =
-            ph?.getAttribute("type") || ph?.getAttribute("idx") || "";
-          const spPr = child.getElementsByTagName("p:spPr")[0];
-          const box = resolveBox(
-            spPr?.getElementsByTagName("a:xfrm")[0],
-            phType,
-            cx,
-            cy,
-            cw,
-            ch,
-          );
-          const hasNoFill = spPr?.getElementsByTagName("a:noFill").length > 0;
+        } else if (tag === "sp" || tag === "cxnSp") {
+          const ph = getFirstLocal(child, "ph");
+          const phType = ph?.getAttribute("type") || ph?.getAttribute("idx") || "";
+          const spPr = getFirstLocal(child, "spPr");
+          const box = resolveBox(getFirstLocal(spPr, "xfrm"), phType, cx, cy, cw, ch);
+          const hasNoFill = getXmlByLocalName(spPr, "noFill").length > 0;
           let fillCss = hasNoFill ? null : resolveFillCss(spPr, theme);
-          if (!fillCss && !hasNoFill) {
-            const styleFill = child
-              .getElementsByTagName("p:style")[0]
-              ?.getElementsByTagName("a:fillRef")[0];
-            if (styleFill && styleFill.getAttribute("idx") !== "0")
-              fillCss = resolveColorNode(styleFill, theme);
+          if (!fillCss && !hasNoFill && tag === "sp") {
+            const styleFill = getFirstLocal(getFirstLocal(child, "style"), "fillRef");
+            if (styleFill && styleFill.getAttribute("idx") !== "0") fillCss = resolveColorNode(styleFill, theme);
           }
-          const lnNode = spPr?.getElementsByTagName("a:ln")[0];
-          const lnColor =
-            lnNode && !lnNode.getElementsByTagName("a:noFill").length
-              ? resolveColorNode(lnNode, theme)
-              : null;
-          const rounded =
-            spPr
-              ?.getElementsByTagName("a:prstGeom")[0]
-              ?.getAttribute("prst") === "roundRect";
-          const anchor =
-            child.getElementsByTagName("a:bodyPr")[0]?.getAttribute("anchor") ||
-            "t";
-          const defaultSz =
-            phType.includes("Title") || phType === "title" ? 28 : 14;
+          const lnNode = getFirstLocal(spPr, "ln");
+          const lnColor = lnNode && !getXmlByLocalName(lnNode, "noFill").length ? resolveColorNode(lnNode, theme) : null;
+          const rounded = getFirstLocal(spPr, "prstGeom")?.getAttribute("prst") === "roundRect";
+          const anchor = getFirstLocal(child, "bodyPr")?.getAttribute("anchor") || "t";
+          const defaultSz = phType.includes("Title") || phType === "title" ? 28 : 14;
           const defaultBold = phType.includes("Title") || phType === "title";
 
-          const paragraphs = Array.from(child.getElementsByTagName("a:p"))
+          const paragraphs = getXmlByLocalName(child, "p")
             .map((p) => {
-              const pPr = p.getElementsByTagName("a:pPr")[0];
-              const algn =
-                pPr?.getAttribute("algn") ||
-                (phType === "ctrTitle" || phType === "subTitle" ? "ctr" : "l");
-              const defRPr = pPr?.getElementsByTagName("a:defRPr")[0];
+              const pPr = getFirstLocal(p, "pPr");
+              const algn = pPr?.getAttribute("algn") || (phType === "ctrTitle" || phType === "subTitle" ? "ctr" : "l");
+              const defRPr = getFirstLocal(pPr, "defRPr");
+              const buChar = getFirstLocal(pPr, "buChar")?.getAttribute("char");
+              const buAuto = getFirstLocal(pPr, "buAutoNum");
               const runs = [];
+              if (buChar || buAuto) {
+                runs.push({ text: `${buChar || "•"} `, szPt: defaultSz, bold: false, color: theme.tx1 });
+              }
               for (const pChild of p.children) {
-                if (pChild.tagName === "a:r") {
-                  const txt = Array.from(pChild.getElementsByTagName("a:t"))
-                    .map((t) => t.textContent || "")
-                    .join("");
+                const pTag = pChild.tagName.split(":").pop();
+                if (pTag === "r" || pTag === "fld") {
+                  const txt = getXmlByLocalName(pChild, "t").map((t) => t.textContent || "").join("");
                   if (!txt) continue;
-                  const rPr = pChild.getElementsByTagName("a:rPr")[0] || defRPr;
+                  const rPr = getFirstLocal(pChild, "rPr") || defRPr;
                   const szPt = rPr?.getAttribute("sz")
                     ? Number(rPr.getAttribute("sz")) / 100
-                    : defRPr?.getAttribute("sz")
-                      ? Number(defRPr.getAttribute("sz")) / 100
-                      : defaultSz;
-                  const bold = rPr
-                    ? rPr.getAttribute("b") === "1"
-                    : defaultBold;
+                    : defRPr?.getAttribute("sz") ? Number(defRPr.getAttribute("sz")) / 100 : defaultSz;
+                  const bold = rPr ? rPr.getAttribute("b") === "1" : defaultBold;
+                  const italic = rPr?.getAttribute("i") === "1";
+                  const underline = Boolean(rPr?.getAttribute("u") && rPr.getAttribute("u") !== "none");
                   const clr =
-                    resolveColorNode(
-                      rPr?.getElementsByTagName("a:solidFill")[0],
-                      theme,
-                    ) ||
-                    resolveColorNode(
-                      defRPr?.getElementsByTagName("a:solidFill")[0],
-                      theme,
-                    ) ||
+                    resolveColorNode(getFirstLocal(rPr, "solidFill"), theme) ||
+                    resolveColorNode(getFirstLocal(defRPr, "solidFill"), theme) ||
                     theme.tx1;
-                  runs.push({ text: txt, szPt, bold, color: clr });
-                } else if (pChild.tagName === "a:fld") {
-                  const txt = Array.from(pChild.getElementsByTagName("a:t"))
-                    .map((t) => t.textContent || "")
-                    .join("");
-                  if (txt)
-                    runs.push({
-                      text: txt,
-                      szPt: defaultSz,
-                      bold: defaultBold,
-                      color: theme.tx1,
-                    });
-                } else if (pChild.tagName === "a:br") {
+                  runs.push({ text: txt, szPt, bold, italic, underline, color: clr });
+                } else if (pTag === "br") {
                   runs.push({ br: true });
                 }
               }
               const fullText = runs.map((r) => (r.br ? " " : r.text)).join("");
-              const primaryRun = runs.find((r) => !r.br) || {
-                szPt: defaultSz,
-                bold: defaultBold,
-                color: theme.tx1,
-              };
-              return {
-                text: fullText,
-                runs,
-                algn,
-                szPt: primaryRun.szPt,
-                bold: primaryRun.bold,
-                color: primaryRun.color,
-              };
+              const primaryRun = runs.find((r) => !r.br) || { szPt: defaultSz, bold: defaultBold, color: theme.tx1 };
+              return { text: fullText, runs, algn, szPt: primaryRun.szPt, bold: primaryRun.bold, color: primaryRun.color };
             })
             .filter((p) => p.text.trim().length > 0);
 
@@ -2205,6 +2210,7 @@ function parseVisualPptx(archive) {
               y: gy + box.y * gh,
               w: box.w * gw,
               h: box.h * gh,
+              rotDeg: box.rot || 0,
               bg: fillCss || "transparent",
               borderClr: lnColor,
               rounded,
@@ -2212,142 +2218,134 @@ function parseVisualPptx(archive) {
               paragraphs,
             });
           }
-        } else if (tag === "p:pic") {
-          const box = resolveBox(
-            child
-              .getElementsByTagName("p:spPr")[0]
-              ?.getElementsByTagName("a:xfrm")[0],
-            "",
-            cx,
-            cy,
-            cw,
-            ch,
-          );
-          const blip = child.getElementsByTagName("a:blip")[0];
-          const rId =
-            blip?.getAttribute("r:embed") ||
-            blip?.getAttributeNS(
-              "http://schemas.openxmlformats.org/officeDocument/2006/relationships",
-              "embed",
-            );
-          const mediaPath = rId ? rels[rId] : "";
-          if (mediaPath && archive.index[mediaPath]) {
-            elements.push({
-              type: "pic",
-              x: gx + box.x * gw,
-              y: gy + box.y * gh,
-              w: box.w * gw,
-              h: box.h * gh,
-              mediaPath,
-            });
+        } else if (tag === "pic") {
+          const box = resolveBox(getFirstLocal(getFirstLocal(child, "spPr"), "xfrm"), "", cx, cy, cw, ch);
+          const blip = getFirstLocal(child, "blip");
+          const rId = blip?.getAttribute("r:embed") || blip?.getAttributeNS("http://schemas.openxmlformats.org/officeDocument/2006/relationships", "embed");
+          const mediaRaw = rId ? rels[rId] : "";
+          const mediaPath = mediaRaw ? findArchiveKeyCI(archive.index, mediaRaw) : "";
+          if (mediaPath) {
+            elements.push({ type: "pic", x: gx + box.x * gw, y: gy + box.y * gh, w: box.w * gw, h: box.h * gh, rotDeg: box.rot || 0, mediaPath });
           }
-        } else if (tag === "p:graphicFrame") {
-          const tbl = child.getElementsByTagName("a:tbl")[0];
+        } else if (tag === "graphicFrame") {
+          const tbl = getFirstLocal(child, "tbl");
           if (tbl) {
-            const box = resolveBox(
-              child.getElementsByTagName("p:xfrm")[0],
-              "",
-              cx,
-              cy,
-              cw,
-              ch,
+            const box = resolveBox(getFirstLocal(child, "xfrm"), "", cx, cy, cw, ch);
+            const rows = getXmlByLocalName(tbl, "tr").map((tr) =>
+              getXmlByLocalName(tr, "tc").map((tc) =>
+                getXmlByLocalName(tc, "t").map((t) => t.textContent || "").join(" ").trim(),
+              ),
             );
-            const rows = Array.from(tbl.getElementsByTagName("a:tr")).map(
-              (tr) =>
-                Array.from(tr.getElementsByTagName("a:tc")).map((tc) =>
-                  Array.from(tc.getElementsByTagName("a:t"))
-                    .map((t) => t.textContent || "")
-                    .join(" ")
-                    .trim(),
-                ),
-            );
-            elements.push({
-              type: "table",
-              x: gx + box.x * gw,
-              y: gy + box.y * gh,
-              w: box.w * gw,
-              h: box.h * gh,
-              rows,
-            });
+            elements.push({ type: "table", x: gx + box.x * gw, y: gy + box.y * gh, w: box.w * gw, h: box.h * gh, rows });
           }
         }
       }
     }
 
-    walkNodes(doc?.getElementsByTagName("p:spTree")[0]);
-    return { num: idx + 1, bgColor, elements };
+    walkNodes(getFirstLocal(doc, "spTree"));
+    return { num: idx + 1, bgColor, bgMediaPath, elements };
   });
 
   return { aspect: slideW / slideH, slidePtW, slides };
 }
 
 function buildDocxHtml(archive) {
-  const rels = parseRelsMap(
-    archive.xml["word/_rels/document.xml.rels"],
-    "word",
-  );
-  const doc = safeParseXml(archive.xml["word/document.xml"]);
-  const body = doc?.getElementsByTagName("w:body")[0];
+  const relsKey = findArchiveKeyCI(archive.xml, "word/_rels/document.xml.rels");
+  const rels = parseRelsMap(relsKey ? archive.xml[relsKey] : null, "word");
+  const docKey = findArchiveKeyCI(archive.xml, "word/document.xml");
+  const doc = safeParseXml(docKey ? archive.xml[docKey] : null);
+  const body = getFirstLocal(doc, "body");
   if (!body) return "<p>Empty Word document.</p>";
 
   const parts = [];
-  for (const node of body.children) {
-    if (node.tagName === "w:p") {
-      const styleVal =
-        node.getElementsByTagName("w:pStyle")[0]?.getAttribute("w:val") || "";
-      const blips = Array.from(node.getElementsByTagName("a:blip"));
-      for (const bl of blips) {
-        const rId =
-          bl.getAttribute("r:embed") ||
-          bl.getAttributeNS(
-            "http://schemas.openxmlformats.org/officeDocument/2006/relationships",
-            "embed",
-          );
-        const mPath = rId ? rels[rId] : "";
-        if (mPath && archive.bin[mPath]) {
-          const url = trackBlobUrl(
-            URL.createObjectURL(
-              new Blob([archive.bin[mPath]], { type: mediaMime(mPath) }),
-            ),
-          );
+  const collectRuns = (el) => {
+    const out = [];
+    for (const ch of el.childNodes) {
+      if (ch.nodeType !== 1) continue;
+      const cTag = ch.tagName.split(":").pop();
+      if (cTag === "r") {
+        const txt = getXmlByLocalName(ch, "t").map((t) => t.textContent || "").join("");
+        if (!txt) continue;
+        const rPr = getFirstLocal(ch, "rPr");
+        const isBold = Boolean(getFirstLocal(rPr, "b"));
+        const isItalic = Boolean(getFirstLocal(rPr, "i"));
+        const uNode = getFirstLocal(rPr, "u");
+        const isUnder = Boolean(uNode && uNode.getAttribute("w:val") !== "none" && uNode.getAttribute("val") !== "none");
+        const clrAttr = getFirstLocal(rPr, "color")?.getAttribute("w:val") || getFirstLocal(rPr, "color")?.getAttribute("val");
+        let styled = escapeHtml(txt);
+        if (isBold) styled = `<strong>${styled}</strong>`;
+        if (isItalic) styled = `<em>${styled}</em>`;
+        if (isUnder) styled = `<u>${styled}</u>`;
+        if (clrAttr && /^[0-9A-Fa-f]{6}$/.test(clrAttr) && clrAttr.toLowerCase() !== "auto") {
+          styled = `<span style="color:#${clrAttr};">${styled}</span>`;
+        }
+        out.push(styled);
+      } else if (cTag === "hyperlink") {
+        const inner = collectRuns(ch);
+        const rId = ch.getAttribute("r:id") || ch.getAttributeNS("http://schemas.openxmlformats.org/officeDocument/2006/relationships", "id");
+        const href = rId ? rels[rId] : "";
+        if (inner) {
+          if (/^https?:\/\//i.test(href) || /^mailto:/i.test(href)) {
+            out.push(`<a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer">${inner}</a>`);
+          } else {
+            out.push(inner);
+          }
+        }
+      } else if (cTag === "ins") {
+        const insTxt = getXmlByLocalName(ch, "t").map((t) => t.textContent || "").join("");
+        if (insTxt) out.push(`<ins style="background:rgba(16,185,129,0.16);color:#047857;text-decoration:underline;">${escapeHtml(insTxt)}</ins>`);
+      } else if (cTag === "del") {
+        const delTxt = getXmlByLocalName(ch, "delText").map((t) => t.textContent || "").join("");
+        if (delTxt) out.push(`<del style="background:rgba(239,68,68,0.14);color:#b91c1c;">${escapeHtml(delTxt)}</del>`);
+      } else if (cTag === "sdt" || cTag === "sdtContent") {
+        out.push(collectRuns(ch));
+      }
+    }
+    return out.join("");
+  };
+
+  const walkNode = (node) => {
+    const tag = node.tagName.split(":").pop();
+    if (tag === "sdt") {
+      const content = getFirstLocal(node, "sdtContent");
+      if (content) Array.from(content.children).forEach(walkNode);
+      return;
+    }
+    if (tag === "p") {
+      const pStyle = getFirstLocal(node, "pStyle");
+      const styleVal = pStyle?.getAttribute("w:val") || pStyle?.getAttribute("val") || "";
+      const hasBullet = Boolean(getFirstLocal(node, "numPr"));
+      for (const bl of getXmlByLocalName(node, "blip")) {
+        const rId = bl.getAttribute("r:embed") || bl.getAttributeNS("http://schemas.openxmlformats.org/officeDocument/2006/relationships", "embed");
+        const mRaw = rId ? rels[rId] : "";
+        const mKey = mRaw ? findArchiveKeyCI(archive.bin, mRaw) : null;
+        if (mKey && archive.bin[mKey]) {
+          const url = trackBlobUrl(URL.createObjectURL(new Blob([archive.bin[mKey]], { type: mediaMime(mKey) })));
           parts.push(`<img src="${url}" alt="Embedded image" />`);
         }
       }
-      const runs = Array.from(node.getElementsByTagName("w:r"))
-        .map((r) => {
-          const txt = Array.from(r.getElementsByTagName("w:t"))
-            .map((t) => t.textContent || "")
-            .join("");
-          if (!txt) return "";
-          const isBold = r.getElementsByTagName("w:b").length > 0;
-          const safe = escapeHtml(txt);
-          return isBold ? `<strong>${safe}</strong>` : safe;
-        })
-        .join("");
+      const runs = collectRuns(node);
       if (runs.trim()) {
-        if (/Heading1/i.test(styleVal) || /Title/i.test(styleVal))
-          parts.push(`<h1>${runs}</h1>`);
-        else if (/Heading2/i.test(styleVal)) parts.push(`<h2>${runs}</h2>`);
-        else if (/Heading3/i.test(styleVal)) parts.push(`<h3>${runs}</h3>`);
-        else parts.push(`<p>${runs}</p>`);
+        const prefix = hasBullet ? "&bull; " : "";
+        if (/Heading1|Title/i.test(styleVal)) parts.push(`<h1>${prefix}${runs}</h1>`);
+        else if (/Heading2/i.test(styleVal)) parts.push(`<h2>${prefix}${runs}</h2>`);
+        else if (/Heading3/i.test(styleVal)) parts.push(`<h3>${prefix}${runs}</h3>`);
+        else parts.push(`<p>${prefix}${runs}</p>`);
       }
-    } else if (node.tagName === "w:tbl") {
-      const rows = Array.from(node.getElementsByTagName("w:tr"))
+    } else if (tag === "tbl") {
+      const rows = getXmlByLocalName(node, "tr")
         .map((tr) => {
-          const cells = Array.from(tr.getElementsByTagName("w:tc")).map((tc) =>
-            escapeHtml(
-              Array.from(tc.getElementsByTagName("w:t"))
-                .map((t) => t.textContent || "")
-                .join(" ")
-                .trim(),
-            ),
+          const cells = getXmlByLocalName(tr, "tc").map((tc) =>
+            escapeHtml(getXmlByLocalName(tc, "t").map((t) => t.textContent || "").join(" ").trim()),
           );
           return `<tr>${cells.map((c) => `<td>${c}</td>`).join("")}</tr>`;
         })
         .join("");
       parts.push(`<table>${rows}</table>`);
     }
-  }
+  };
+
+  Array.from(body.children).forEach(walkNode);
   return parts.join("") || "<p>Empty Word document.</p>";
 }
 
@@ -5232,9 +5230,14 @@ async function renderReader() {
       const s = slides[state.readerPage - 1];
 
       const picUrls = {};
+      if (s.bgMediaPath && archive.index[s.bgMediaPath]) {
+        const bgMb = await decodeZipEntryBytes(f.bytes, archive.index[s.bgMediaPath]);
+        if (bgMb) picUrls[s.bgMediaPath] = trackBlobUrl(URL.createObjectURL(new Blob([bgMb], { type: mediaMime(s.bgMediaPath) })));
+      }
       for (const el of s.elements) {
         if (el.type === "pic" && el.mediaPath && !picUrls[el.mediaPath]) {
-          const mb = await decodeZipEntryBytes(f.bytes, archive.index[el.mediaPath]);
+          const entryKey = findArchiveKeyCI(archive.index, el.mediaPath);
+          const mb = entryKey ? await decodeZipEntryBytes(f.bytes, archive.index[entryKey]) : null;
           if (mb)
             picUrls[el.mediaPath] = trackBlobUrl(
               URL.createObjectURL(new Blob([mb], { type: mediaMime(el.mediaPath) })),
@@ -5283,10 +5286,11 @@ async function renderReader() {
                 </button>`).join("")}
             </aside>
             <div class="folio-pptx-stage" id="pptxStageArea">
-              <div class="pptx-slide-surface" id="pptxSlideSurface" style="aspect-ratio:${aspect.toFixed(4)};background:${safeCssBackground(s.bgColor, "#ffffff")};width:min(100%, ${state.pptxPresenting ? "1180px" : `${Math.round(920 * state.readerZoom)}px`});">
+              <div class="pptx-slide-surface" id="pptxSlideSurface" style="aspect-ratio:${aspect.toFixed(4)};background:${s.bgMediaPath && picUrls[s.bgMediaPath] ? `url('${picUrls[s.bgMediaPath]}') center/cover no-repeat` : safeCssBackground(s.bgColor, "#ffffff")};width:min(100%, ${state.pptxPresenting ? "1180px" : `${Math.round(920 * state.readerZoom)}px`});">
                 ${s.elements
                   .map((el) => {
-                    const posStyle = `left:${(el.x * 100).toFixed(2)}%;top:${(el.y * 100).toFixed(2)}%;width:${(el.w * 100).toFixed(2)}%;height:${(el.h * 100).toFixed(2)}%;`;
+                    const rotCss = el.rotDeg ? `transform:rotate(${el.rotDeg.toFixed(2)}deg);` : "";
+                    const posStyle = `left:${(el.x * 100).toFixed(2)}%;top:${(el.y * 100).toFixed(2)}%;width:${(el.w * 100).toFixed(2)}%;height:${(el.h * 100).toFixed(2)}%;${rotCss}`;
                     if (el.type === "pic") {
                       const u = picUrls[el.mediaPath];
                       return u ? `<div class="pptx-layer-pic" style="${posStyle}"><img src="${u}" alt="Slide image" /></div>` : "";
@@ -5302,7 +5306,7 @@ async function renderReader() {
                       .map((p) => {
                         const align = p.algn === "ctr" ? "center" : p.algn === "r" ? "right" : "left";
                         const spans = p.runs && p.runs.length
-                          ? p.runs.map((r) => r.br ? "<br/>" : `<span style="color:${safeCssColor(r.color, "#111827")};font-size:${toCqw(r.szPt)};font-weight:${r.bold ? 700 : 400};">${escapeHtml(r.text)}</span>`).join("")
+                          ? p.runs.map((r) => r.br ? "<br/>" : `<span style="color:${safeCssColor(r.color, "#111827")};font-size:${toCqw(r.szPt)};font-weight:${r.bold ? 700 : 400};${r.italic ? "font-style:italic;" : ""}${r.underline ? "text-decoration:underline;" : ""}">${escapeHtml(r.text)}</span>`).join("")
                           : `<span style="color:${safeCssColor(p.color, "#111827")};font-size:${toCqw(p.szPt)};font-weight:${p.bold ? 700 : 400};">${escapeHtml(p.text)}</span>`;
                         return `<div style="text-align:${align};margin-bottom:0.25cqw;">${spans}</div>`;
                       })
