@@ -6205,10 +6205,18 @@ async function compressSingleFileToTarget(fileRec, targetBytes, onProgress) {
       await yieldUi();
     }
     URL.revokeObjectURL(url);
+    const chosenImg = best || smallest || fileRec.bytes;
+    const keepOrigImg =
+      state.compressCropPreset === "none" &&
+      fileRec.bytes.length <= targetBytes &&
+      chosenImg.length > fileRec.bytes.length;
     return {
-      bytes: best || smallest || fileRec.bytes,
-      outputName: fileRec.name.replace(/\.[^.]+$/, "") + "_compressed.jpg",
-      mime: "image/jpeg",
+      bytes: keepOrigImg ? new Uint8Array(fileRec.bytes) : chosenImg,
+      outputName: keepOrigImg
+        ? fileRec.name
+        : fileRec.name.replace(/\.[^.]+$/, "") + "_compressed.jpg",
+      mime: keepOrigImg ? (fileRec.type || "image/jpeg") : "image/jpeg",
+      keptOriginal: keepOrigImg,
     };
   }
 
@@ -6281,12 +6289,20 @@ async function compressSingleFileToTarget(fileRec, targetBytes, onProgress) {
       qualityHigh = quality;
     }
   }
-  const finalPdf = bestPdf || smallestPdf;
+  let finalPdf = bestPdf || smallestPdf;
   if (bestPdf && smallestPdf && bestPdf !== smallestPdf) smallestPdf.fill(0);
+  const keepOrigPdf =
+    fileRec.bytes.length <= targetBytes &&
+    (!finalPdf || finalPdf.length > fileRec.bytes.length);
+  if (keepOrigPdf && finalPdf) {
+    finalPdf.fill(0);
+    finalPdf = new Uint8Array(fileRec.bytes);
+  }
   return {
     bytes: finalPdf,
     outputName: fileRec.name.replace(/\.pdf$/i, "") + "_compressed.pdf",
     mime: "application/pdf",
+    keptOriginal: keepOrigPdf,
   };
 }
 async function renderCompress() {
@@ -6560,10 +6576,16 @@ async function renderCompress() {
       triggerDownload(outBytes, outputName);
       outBytes.fill(0);
       showToolResult({
-        title: metTarget ? "Compression complete" : "Target size could not be reached",
-        message: metTarget
-          ? "Your file now meets the selected size limit."
-          : "This is the smallest version found after five deterministic quality and resolution search steps, but it is still above your target.",
+        title: res.keptOriginal
+          ? "Already under target size"
+          : metTarget
+            ? "Compression complete"
+            : "Target size could not be reached",
+        message: res.keptOriginal
+          ? "Your original file was already smaller than the target limit, so the crisp original was kept instead of inflating it."
+          : metTarget
+            ? "Your file now meets the selected size limit."
+            : "This is the smallest version found after five deterministic quality and resolution search steps, but it is still above your target.",
         filename: outputName,
         size: outputSize,
         originalSize: f.bytes.length,

@@ -1,4 +1,4 @@
-const CACHE_NAME = "pannavicweb-offline-v82";
+const CACHE_NAME = "pannavicweb-offline-v83";
 const PRECACHE_ASSETS = [
   "./",
   "./styles.css",
