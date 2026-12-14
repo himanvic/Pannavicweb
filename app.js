@@ -289,6 +289,15 @@ function getGreetingForTheme(themeName, date) {
   return `🇮🇳 Happy ${getRepublicDayOrdinal(republicDayNumber)} Republic Day from Pannavic!`;
 }
 
+function isIndiaRegion() {
+  try {
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "";
+    if (tz === "Asia/Kolkata" || tz === "Asia/Calcutta") return true;
+  } catch {}
+  const lang = (navigator.language || "").toLowerCase();
+  return lang === "en-in" || lang === "hi-in" || lang.endsWith("-in");
+}
+
 function getScheduledFestiveTheme(date) {
   const month = date.getMonth();
   const day = date.getDate();
@@ -298,7 +307,7 @@ function getScheduledFestiveTheme(date) {
   if ((month === 11 && day >= 27) || (month === 0 && day <= 3)) {
     return { name: "newyear", greeting: getGreetingForTheme("newyear", date) };
   }
-  if (month === 0 && day >= 24 && day <= 26) {
+  if (month === 0 && day >= 24 && day <= 26 && isIndiaRegion()) {
     return { name: "republic", greeting: getGreetingForTheme("republic", date) };
   }
   return null;
@@ -932,8 +941,34 @@ const dropTitle = document.getElementById("dropTitle");
 const dropSubtitle = document.getElementById("dropSubtitle");
 
 const toastStack = document.getElementById("toastStack");
+function triggerHaptic(ms = 8) {
+  try {
+    if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
+      navigator.vibrate(ms);
+    }
+  } catch {}
+}
+
+document.addEventListener("click", (e) => {
+  const btn = e.target?.closest?.(".btn-primary, .folio-save-btn, #themeMenuBtn, .nav-pill");
+  if (btn) triggerHaptic(8);
+}, { passive: true });
+
+document.addEventListener("focusin", (e) => {
+  const el = e.target;
+  if (el && el.matches && el.matches("input[type='text'], input[type='password'], input[type='search'], input[type='number'], textarea")) {
+    setTimeout(() => {
+      try {
+        el.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      } catch {}
+    }, 180);
+  }
+}, { passive: true });
+
 function showToast(msg, tone = "info") {
   if (!toastStack || !msg) return;
+  if (tone === "success") triggerHaptic(12);
+  else if (tone === "error") triggerHaptic([12, 30, 12]);
   const item = document.createElement("div");
   item.className = `toast-item${tone === "success" ? " is-success" : tone === "error" ? " is-error" : ""}`;
   item.textContent = msg;
@@ -3720,6 +3755,65 @@ document.addEventListener("fullscreenchange", () => {
   }
 });
 
+function getDirtyToolsMap() {
+  return {
+    reader:
+      (state.readerMarks?.length || 0) > 0 ||
+      Object.keys(state.readerTextNotes || {}).length > 0,
+    redact: Object.values(state.redactions || {}).some(
+      (a) => Array.isArray(a) && a.length > 0,
+    ),
+    organize: state.orgPages?.some(
+      (p) => p.rotate !== 0 || p.kind === "blank",
+    ),
+  };
+}
+
+function updateToolDirtyIndicators(hasLoadedOverride) {
+  const dirty = getDirtyToolsMap();
+  document.querySelectorAll(".nav-pill[data-tool]").forEach((pill) => {
+    const t = pill.dataset.tool;
+    pill.dataset.dirty = dirty[t] ? "true" : "false";
+  });
+  const statePill = document.getElementById("sessionStatePill");
+  if (!statePill) return;
+  const hasLoaded =
+    typeof hasLoadedOverride === "boolean"
+      ? hasLoadedOverride
+      : state.files.length > 0 || state.orgPages.length > 0;
+  if (!hasLoaded || !state.files.length) {
+    statePill.hidden = true;
+    return;
+  }
+  const dirtyEntries = Object.entries(dirty)
+    .filter(([, isD]) => isD)
+    .map(([k]) => (k === "organize" ? "Merge" : k[0].toUpperCase() + k.slice(1)));
+  statePill.hidden = false;
+  if (!dirtyEntries.length) {
+    statePill.dataset.state = "clean";
+    statePill.textContent = "Original file";
+    statePill.title = "Working on unmodified original file";
+  } else if (dirty[state.tool]) {
+    statePill.dataset.state = "dirty";
+    statePill.textContent = "Unsaved edits";
+    statePill.title = "Unexported edits in this tool (original file is untouched until saved)";
+  } else {
+    statePill.dataset.state = "dirty";
+    statePill.textContent = `Original file • Unsaved in ${dirtyEntries.join(", ")}`;
+    statePill.title = "Tools do not overwrite each other; unsaved edits remain in the marked tab";
+  }
+}
+
+if (workspaceStage && !workspaceStage.dataset.dirtyBound) {
+  workspaceStage.dataset.dirtyBound = "1";
+  workspaceStage.addEventListener("pointerup", () => {
+    setTimeout(() => updateToolDirtyIndicators(), 40);
+  });
+  inspectorBody?.addEventListener("click", () => {
+    setTimeout(() => updateToolDirtyIndicators(), 40);
+  });
+}
+
 async function renderCurrentTool() {
   if (state.tool !== "reader") readerRenderGeneration++;
   revokeTransientUrls();
@@ -3756,10 +3850,13 @@ async function renderCurrentTool() {
     isSlotTool || state.files.length > 0 || state.orgPages.length > 0;
 
   studioColumns?.classList.toggle("empty-mode", !hasLoaded);
+  studioColumns?.classList.toggle("has-loaded", hasLoaded);
+  studioView?.classList.toggle("has-loaded", hasLoaded);
   studioColumns?.classList.toggle(
     "reader-mode",
     state.tool === "reader" && hasLoaded,
   );
+  updateToolDirtyIndicators(hasLoaded);
   if (workspaceStage) workspaceStage.hidden = !hasLoaded;
   if (inspectorPanel) inspectorPanel.hidden = !hasLoaded;
   if (clearSessionBtn)

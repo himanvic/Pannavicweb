@@ -4616,3 +4616,158 @@ html[data-theme="dark"][data-festive-theme="republic"] {
   padding-top: 26px !important;
   padding-bottom: 16px !important;
 }
+
+/* Unsaved-changes tab dot & file state badge */
+.nav-pill {
+  position: relative;
+}
+.nav-pill[data-dirty="true"]::after {
+  content: "";
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: #f59e0b;
+  box-shadow: 0 0 0 2px var(--surface-solid);
+}
+.session-state-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
+  color: var(--muted);
+  white-space: nowrap;
+}
+.session-state-pill[data-state="dirty"] {
+  background: color-mix(in srgb, #f59e0b 14%, var(--surface-solid));
+  border-color: color-mix(in srgb, #f59e0b 45%, var(--border));
+  color: #b45309;
+}
+[data-theme="dark"] .session-state-pill[data-state="dirty"] {
+  color: #fbbf24;
+}
+
+/* Declutter tools & mobile views */
+.studio-view.has-loaded .studio-sub {
+  display: none;
+}
+.studio-view.has-loaded .studio-bar {
+  padding: 10px 14px;
+  margin-bottom: 12px;
+}
+@media (max-width: 760px) {
+  .quick-pills {
+    flex-wrap: nowrap !important;
+    overflow-x: auto;
+    scrollbar-width: none;
+    max-width: 100%;
+    padding-bottom: 2px;
+  }
+  .quick-pills::-webkit-scrollbar,
+  .folio-quickbar::-webkit-scrollbar {
+    display: none;
+  }
+  .folio-quickbar {
+    flex-wrap: nowrap !important;
+    overflow-x: auto;
+    scrollbar-width: none;
+    padding: 5px 10px;
+  }
+  .folio-topbar {
+    padding: 6px 10px;
+    gap: 6px;
+  }
+  .studio-bar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    padding: 10px 12px;
+  }
+  .studio-bar-right {
+    justify-content: flex-start;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .tool-heading-row {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+}
+
+/* Native-app feel: prevent accidental pull-to-refresh, tactile press physics, page fade-in, shimmer loading */
+html,
+body {
+  overscroll-behavior-y: contain;
+}
+.hub-card,
+.nav-pill,
+.chip-btn,
+.btn-primary,
+.btn-secondary,
+.action-chip,
+.folio-pill-btn,
+.folio-pill-action,
+.folio-dock-tool,
+.folio-save-btn {
+  transition: transform 120ms cubic-bezier(0.2, 0.9, 0.3, 1), background-color 150ms ease, border-color 150ms ease, box-shadow 150ms ease;
+}
+.hub-card:active,
+.nav-pill:active,
+.chip-btn:active,
+.btn-primary:active,
+.btn-secondary:active,
+.action-chip:active,
+.folio-pill-btn:active,
+.folio-pill-action:active,
+.folio-dock-tool:active,
+.folio-save-btn:active {
+  transform: scale(0.97);
+}
+@keyframes pvPageFade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.reader-canvas-wrap canvas,
+.folio-scroll-page canvas {
+  animation: pvPageFade 150ms ease-out;
+}
+@keyframes pvTextShimmer {
+  0% { background-position: 200% center; }
+  100% { background-position: -200% center; }
+}
+.work-progress-label {
+  background: linear-gradient(90deg, var(--text) 0%, var(--text) 35%, var(--primary) 50%, var(--text) 65%, var(--text) 100%);
+  background-size: 200% auto;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: pvTextShimmer 2.2s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .work-progress-label,
+  .reader-canvas-wrap canvas,
+  .folio-scroll-page canvas,
+  .hub-view:not([hidden]),
+  .studio-view:not([hidden]) {
+    animation: none !important;
+  }
+  .hub-card:active,
+  .nav-pill:active,
+  .chip-btn:active,
+  .btn-primary:active,
+  .btn-secondary:active,
+  .action-chip:active,
+  .folio-pill-btn:active,
+  .folio-pill-action:active,
+  .folio-dock-tool:active,
+  .folio-save-btn:active {
+    transform: none !important;
+  }
+}

@@ -129,7 +129,13 @@ const seasonalDateCases = [
 ];
 
 for (const [date, theme, greeting, expected] of seasonalDateCases) {
-  test(`seasonal date ${date} -> ${expected}`, async ({ page }) => {
+  test(`seasonal date ${date} -> ${expected}`, async ({ browser }) => {
+    const context = await browser.newContext(
+      theme === "republic"
+        ? { timezoneId: "Asia/Kolkata", locale: "en-IN" }
+        : { timezoneId: "UTC", locale: "en-US" },
+    );
+    const page = await context.newPage();
     await page.goto(`/?date=${date}`);
     const banner = page.locator("#greetingBanner");
     if (!theme) {
@@ -137,6 +143,7 @@ for (const [date, theme, greeting, expected] of seasonalDateCases) {
       await expect(page.locator("html")).not.toHaveAttribute(
         "data-festive-theme",
       );
+      await context.close();
       return;
     }
     await expect(page.locator("html")).toHaveAttribute(
@@ -145,6 +152,7 @@ for (const [date, theme, greeting, expected] of seasonalDateCases) {
     );
     await expect(banner).toBeVisible();
     await expect(page.locator("#greetingText")).toHaveText(greeting);
+    await context.close();
   });
 }
 
