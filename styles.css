@@ -936,6 +936,41 @@ select:focus-visible,
 .float-scroll-btn:hover { border-color: var(--primary); color: var(--primary); }
 
 /* Footer */
+.win-store-banner-wrap {
+  margin-top: 28px;
+  margin-bottom: 18px;
+}
+.win-store-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding: 14px 18px;
+  border-radius: var(--r-md, 14px);
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+.win-store-banner-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.win-store-banner-left strong {
+  display: block;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text);
+}
+.win-store-banner-left span {
+  display: block;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.win-store-cta {
+  text-decoration: none;
+  white-space: nowrap;
+}
 .site-footer { margin-top: auto; background: var(--surface-solid); border-top: 1px solid var(--border); padding: 40px 0 calc(26px + var(--safe-bottom)); }
 .footer-grid { display: grid; grid-template-columns: 1.6fr 1fr 1fr 1fr; gap: 28px; }
 .footer-desc { margin: 12px 0 0; max-width: 34ch; font-size: 13px; color: var(--muted); }
