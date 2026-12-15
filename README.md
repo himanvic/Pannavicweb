@@ -53,8 +53,14 @@ npm test
 
 ---
 
-## Copyright & License
+## Copyright, License & Attribution
 
-Copyright &copy; 2026 **Himanvic**. Licensed under the [**MIT License**](LICENSE).
+Copyright &copy; 2026 **Himanvic** ([`@himanvic`](https://github.com/himanvic)). Licensed under the [**MIT License**](LICENSE).
+
+> **Open-source & copyable with credit:** You are free to copy, fork, modify, and self-host this project under the MIT License — just keep the original `LICENSE` and copyright notice intact. If you reuse or deploy Pannavic Web, a visible credit or link back to [**Himanvic / Pannavicweb**](https://github.com/himanvic/Pannavicweb) (`https://pannavicweb.pages.dev/`) is deeply appreciated:
+>
+> ```text
+> Based on Pannavic Web by Himanvic (https://github.com/himanvic/Pannavicweb) — MIT License
+> ```
 
 Bundled open-source libraries (**QPDF WebAssembly**, **PDF.js**, **pdf-lib**, **Tesseract**, etc.) remain under their respective licenses — see [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).

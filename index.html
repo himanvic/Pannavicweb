@@ -7,7 +7,10 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="theme-color" content="#0A66FF" />
   <title>Pannavic Web — Offline PDF &amp; Document Studio</title>
+  <link rel="canonical" href="https://pannavicweb.pages.dev/" />
+  <meta name="application-name" content="Pannavic Web" />
   <meta name="description" content="PDF, Office, and image tools that process files in your browser and work offline after the first visit and asset caching." />
+  <meta property="og:site_name" content="Pannavic Web" />
   <meta property="og:title" content="Pannavic Web — Offline PDF &amp; Document Studio" />
   <meta property="og:description" content="PDF, Office, and image tools that process files in your browser and work offline after the first visit and asset caching." />
   <meta property="og:type" content="website" />
@@ -19,9 +22,49 @@
   <meta name="twitter:description" content="PDF, Office, and image tools that process files in your browser and work offline after the first visit and asset caching." />
   <meta name="twitter:image" content="https://pannavicweb.pages.dev/og-preview.png" />
   <meta name="twitter:image:alt" content="Pannavic Web offline document studio with the Pannavic favicon and private, on-device tools." />
-  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+  <link rel="icon" type="image/png" sizes="96x96" href="favicon-96.png" />
+  <link rel="icon" id="dynamicFavicon" type="image/svg+xml" href="favicon.svg" />
+  <link rel="apple-touch-icon" sizes="192x192" href="icon-192.png" />
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="stylesheet" href="styles.css" />
+  <script type="application/ld+json">
+  [
+    {
+      "@context": "https://schema.org",
+      "@type": "WebSite",
+      "name": "Pannavic Web",
+      "alternateName": ["Pannavic", "Pannavic Web Studio"],
+      "url": "https://pannavicweb.pages.dev/"
+    },
+    {
+      "@context": "https://schema.org",
+      "@type": "SoftwareApplication",
+      "name": "Pannavic Web",
+      "applicationCategory": "UtilitiesApplication",
+      "operatingSystem": "Web, Windows, macOS, Linux, Android, iOS",
+      "url": "https://pannavicweb.pages.dev/",
+      "codeRepository": "https://github.com/himanvic/Pannavicweb",
+      "isAccessibleForFree": true,
+      "offers": {
+        "@type": "Offer",
+        "price": "0",
+        "priceCurrency": "USD"
+      },
+      "description": "Private, offline-first PDF, Office (.docx, .pptx, .xlsx), and image studio that processes files 100% locally in your browser with zero server uploads.",
+      "featureList": [
+        "Offline Document Reader & Annotator",
+        "Target-KB PDF & Image Compression",
+        "Print-Saver Dark Slide Inverter",
+        "DOCX, PPTX, XLSX & Image to PDF Converter",
+        "2-Side ID Card to A4 Sheet",
+        "True Pixel PDF Redaction",
+        "Merge, Split & Rotate PDFs",
+        "Side-by-Side PDF Compare",
+        "AES-256 PDF Lock, Metadata Scrub & SHA-256 Verify"
+      ]
+    }
+  ]
+  </script>
 </head>
 <body>
   <div class="ambient-bg" aria-hidden="true"></div>
@@ -341,6 +384,7 @@
         <button class="footer-link-btn" data-tool="integrity" type="button">AES-256 PDF Lock &amp; SHA-256</button>
         <a href="/security">Security architecture</a>
         <a href="/compatibility">Compatibility</a>
+        <a href="https://github.com/himanvic/Pannavicweb" target="_blank" rel="noopener noreferrer">Source code</a>
         <a href="/THIRD_PARTY_NOTICES.md">Third-party notices</a>
       </div>
     </div>

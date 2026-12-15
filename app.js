@@ -360,11 +360,44 @@ let updateAvailable = false;
 let updateAutoRefreshTimer = null;
 let updateAutoRefreshDeadline = 0;
 
+const dynamicFaviconEl = document.getElementById("dynamicFavicon");
+let lastFaviconState = "idle";
+const FAVICON_DATA_URLS = {
+  working: "data:image/svg+xml;charset=utf-8," + encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="none">' +
+    '<rect x="1" y="1" width="98" height="98" rx="25" fill="#1F242D" stroke="#94A3B8" stroke-width="2.5"/>' +
+    '<path d="M25.5 19 H61 L77 35 V79.5 Q77 85 71.5 85 H25.5 Q20 85 20 79.5 V24.5 Q20 19 25.5 19 Z" fill="#E2E8F0"/>' +
+    '<path d="M61 19 V33 Q61 35 63 35 H77 Z" fill="#94A3B8"/>' +
+    '<rect x="30.5" y="33.5" width="7.2" height="42" rx="3.6" fill="#334155"/>' +
+    '<path d="M34 37 H51.5 C62.5 37 65 41.5 65 47.5 C65 53.5 62.5 58 51.5 58 H38" stroke="#64748B" stroke-width="6.8" stroke-linecap="round" stroke-linejoin="round"/>' +
+    '<circle cx="77" cy="77" r="16" fill="#F59E0B" stroke="#1F242D" stroke-width="4"/>' +
+    '</svg>'
+  ),
+  error: "data:image/svg+xml;charset=utf-8," + encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="none">' +
+    '<rect x="1" y="1" width="98" height="98" rx="25" fill="#192A4E" stroke="#EF4444" stroke-width="3"/>' +
+    '<path d="M25.5 19 H61 L77 35 V79.5 Q77 85 71.5 85 H25.5 Q20 85 20 79.5 V24.5 Q20 19 25.5 19 Z" fill="#FAF7F0"/>' +
+    '<rect x="30.5" y="33.5" width="7.2" height="42" rx="3.6" fill="#0E1F42"/>' +
+    '<path d="M34 37 H51.5 C62.5 37 65 41.5 65 47.5 C65 53.5 62.5 58 51.5 58 H38" stroke="#0A66FF" stroke-width="6.8" stroke-linecap="round" stroke-linejoin="round"/>' +
+    '<circle cx="77" cy="77" r="16" fill="#EF4444" stroke="#0D1932" stroke-width="4"/>' +
+    '</svg>'
+  )
+};
+
+function updateTabFavicon(state) {
+  if (!dynamicFaviconEl) return;
+  const next = state === "working" ? "working" : state === "error" ? "error" : "idle";
+  if (next === lastFaviconState) return;
+  lastFaviconState = next;
+  dynamicFaviconEl.href = next === "idle" ? "favicon.svg" : FAVICON_DATA_URLS[next];
+}
+
 function setPillStatus(state, text, resetAfter = 0) {
   if (!statusPill || !statusText) return;
   clearTimeout(statusResetTimer);
   statusPill.dataset.state = state;
   statusText.textContent = text;
+  updateTabFavicon(state);
   if (resetAfter) {
     statusResetTimer = setTimeout(() => {
       if (activeStatusOperations === 0) setPillStatus("idle", "Local");
