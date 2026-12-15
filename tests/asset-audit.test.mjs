@@ -15,7 +15,8 @@ test("HTML resource references are local or protected by Subresource Integrity",
     const html = await read(filename);
     const tags = html.match(/<(?:script|link|img|source|iframe)\b[^>]*>/gi) || [];
     for (const tag of tags) {
-      const isExternalResource = /\b(?:src|href)\s*=\s*["']https?:\/\//i.test(tag);
+      const isCanonicalLink = /^<link\b/i.test(tag) && /\brel\s*=\s*["']canonical["']/i.test(tag);
+      const isExternalResource = !isCanonicalLink && /\b(?:src|href)\s*=\s*["']https?:\/\//i.test(tag);
       if (isExternalResource) {
         assert.match(tag, /\bintegrity\s*=/i, `${filename} has an external resource without SRI`);
       }
