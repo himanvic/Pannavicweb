@@ -1,66 +1,67 @@
-<div align="center">
+<p align="center">
+  <img src="icon-192.png" alt="Pannavic Logo" width="84" height="84" />
+</p>
 
-# Pannavic Web Studio
+<h1 align="center">Pannavic <sup><code>WEB</code></sup></h1>
 
-Offline-first PDF, Office, and image studio running **100% on-device** with WebAssembly and **zero server uploads**.
+<p align="center">
+  <strong>Offline-first PDF, Office &amp; Image Studio in your browser — zero uploads, zero accounts, zero tracking.</strong>
+</p>
 
-[![Live App](https://img.shields.io/badge/Live%20App-pannavicweb.pages.dev-0A66FF?style=flat-square)](https://pannavicweb.pages.dev/)
-[![Quality Gates](https://github.com/himanvic/Pannavicweb/actions/workflows/quality.yml/badge.svg)](https://github.com/himanvic/Pannavicweb/actions/workflows/quality.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-10B981?style=flat-square)](LICENSE)
-[![Privacy: connect-src none](https://img.shields.io/badge/CSP-connect--src%20%27none%27-0F172A?style=flat-square)](SECURITY.md)
-[![Offline PWA](https://img.shields.io/badge/Offline-PWA%20Ready-6366F1?style=flat-square)](https://pannavicweb.pages.dev/compatibility)
+<p align="center">
+  <a href="https://pannavicweb.pages.dev">Launch Pannavic Web</a> •
+  <a href="https://apps.microsoft.com/store/detail/9NT9LQCQTZC6">Windows App (Microsoft Store)</a> •
+  <a href="https://pannavic.pages.dev">Pannavic Android</a> •
+  <a href="https://pannavicweb.pages.dev/security">Security</a>
+</p>
 
-[**Open App**](https://pannavicweb.pages.dev/) &bull; [**Security Architecture**](https://pannavicweb.pages.dev/security) &bull; [**Compatibility**](https://pannavicweb.pages.dev/compatibility) &bull; [**Privacy Policy**](PRIVACY.md) &bull; [**Report Issue**](https://github.com/himanvic/Pannavicweb/issues)
+---
 
-</div>
+## Why Pannavic Web?
+
+Most online PDF tools upload your private IDs, bank statements, and documents to remote cloud servers. **Pannavic Web processes 100% of every file locally inside your browser** using **C++20 WebAssembly** (`wasm32` + `-msimd128` SIMD with automatic scalar fallback), strict `connect-src 'none'` CSP, and cross-origin isolated workers (`COOP: same-origin`, `COEP: require-corp`).
 
 ---
 
 ## Core Tools
 
-1. **Interactive Document Reader:** Read PDFs (continuous vertical **Scroll**, **Single**, and 3D-flip **Book** views), Word (`.docx`), PowerPoint (`.pptx`), Excel (`.xlsx` / `.csv`), and images. Includes `Ctrl + Wheel` zoom, search, ink/highlighter/shape drawing, draggable text notes, signature stamps, forensic clean save, and PNG export.
-2. **Compress PDF to Target KB:** Multi-step search to hit exact upload limits (`100 KB`, `200 KB`, `500 KB`, `1 MB`, or custom KB) for single files or batch ZIP exports.
-3. **Print-Saver Dark Slide Fix:** Side-by-side Before | After preview with dark-slide inversion, Eco-Grey, and Crisp B&W ink-saving PDF export.
-4. **Convert & Export:** Convert `DOCX / PPTX / XLSX / CSV / Images -> PDF` or export PDF pages as `JPG` / `PNG`.
-5. **2-Side ID Card -> A4:** Place front and back ID scans onto a centered, printable A4 PDF sheet.
-6. **True Pixel Redact & Corner Stamp:** Draw, drag, corner-resize, or auto-mark emails/phones on PDF pages; exports rasterized pages with zero extractable text remaining.
-7. **Merge, Split & Rotate:** Visual page-grid builder supporting 900+ mixed PDF and image pages, range filters, blank-page detection, and rotation.
-8. **Side-by-Side PDF Compare:** Inspect two PDFs page by page with optional visual diff overlay.
-9. **AES-256 PDF Lock, Scrub & Verify:** Standard AES-256 PDF encryption and decryption powered by **QPDF WebAssembly 12.4.2**, page flattening, EXIF metadata removal, and SHA-256 verification.
+| Tool | What It Does |
+| --- | --- |
+| **Interactive Document Reader** | Read, scroll, flip, search, highlight, annotate, and sign PDFs, Office files, and images locally. |
+| **Target-KB Compress** | Shrink PDFs & images to exact upload limits (`50 KB`, `100 KB`, `200 KB`, `500 KB`, or custom). |
+| **Print-Saver Dark Slide Fix** | Convert dark-background lecture slides into crisp white pages while preserving natural photo/chart hues (C++20 luminance-preserving filter). |
+| **Convert & Export** | Convert `DOCX`, `PPTX`, `XLSX`, `CSV`, and images to PDF, or export PDF pages as JPG/PNG. |
+| **2-Side ID Card → A4** | Place front and back ID scans onto one clean, metadata-free A4 sheet powered by a zero-dependency C++20 PDF writer. |
+| **True Pixel Redact** | Draw blackout boxes and permanently flatten pixels so underlying text cannot be copied. |
+| **Merge, Split & Rotate** | Combine PDFs and images, reorder visually, rotate pages, and export. |
+| **Side-by-Side Compare** | Compare two PDFs page-by-page locally with fast C++ RGBA diffing. |
+| **AES-256 Lock, Scrub & Verify** | Password-protect or unlock PDFs locally, strip metadata, and verify SHA-256 hashes. |
 
 ---
 
-## Security, Privacy & Updates
+## Architecture Highlights
 
-- **Zero Server Uploads (`connect-src 'none'`):** Strict Content Security Policy in [`_headers`](_headers) blocks all outbound `fetch`, `XHR`, `WebSocket`, and `sendBeacon` connections from application pages. See [`SECURITY.md`](SECURITY.md) and [`PRIVACY.md`](PRIVACY.md).
-- **Cross-Origin Isolation & Local Engines:** Enforces `COOP: same-origin`, `COEP: require-corp`, `CORP: same-origin`, `frame-ancestors 'none'`, `Referrer-Policy: no-referrer`, and bundled local WASM/worker assets under `vendor/`.
-- **Offline & Safe App Updates:** Service Worker (`sw.js`) caches static assets locally for offline use after the first visit and displays a non-disruptive update banner (`Refresh` / `Later`) without interrupting active local files.
-- **Crawler & AI Discoverability:** [`robots.txt`](robots.txt), [`sitemap.xml`](sitemap.xml), and [`llms.txt`](llms.txt).
+- **Strict Offline CSP:** `connect-src 'none'` prevents outbound network requests by browser enforcement.
+- **Modular C++20 WebAssembly (`cpp/` → `wasm/`):**
+  - Dual-binary build via `cpp/build_wasm.ps1`: baseline scalar `pannavic_core.wasm` (every OS/browser including iOS `< 16.4`) + `-msimd128` SIMD `pannavic_core_simd.wasm` auto-selected via `WebAssembly.validate()`.
+  - Includes constant-time SHA-256 & GF(2⁸) AES-256-CBC, zero-metadata A4 PDF writer, Sobel auto-crop, and hue-preserving Print-Saver with automatic `volatile` memory zeroization.
+- **Cross-Platform:** Runs on **Windows, macOS, Linux, Android, and iOS (Safari 16.4+)**.
 
 ---
 
-## Verification & Quality Gates
-
-Run the full local asset/CSP audit and cross-browser Playwright suite (`Chromium`, `Firefox`, `WebKit`):
+## Verification & Local Development
 
 ```bash
-npm install
-npm test
+npm run test:assets                  # Offline asset, CSP, and sample PDF checks
+node --test tests/wasm-core-parity.test.mjs  # C++20 WASM parity & NIST crypto tests
+npm run test:e2e                     # Cross-browser Playwright E2E suite
 ```
-
-- `npm run test:assets` verifies all HTML references are local or SRI-protected, CSP blocks remote connections, and WASM/worker assets are precached.
-- `npm run test:e2e` runs 78 automated end-to-end checks covering AES-256 encryption/decryption, raster-only redaction, target-KB compression, offline PWA loading, responsive layouts, and WCAG 2.1 AA accessibility.
 
 ---
 
-## Copyright, License & Attribution
+## Creator & Credits
 
-Copyright &copy; 2026 **Himanvic** ([`@himanvic`](https://github.com/himanvic)). Licensed under the [**MIT License**](LICENSE).
+Built by **[Himanvic](https://github.com/himanvic)** — part of the **Pannavic** offline document suite (Web, Windows, Android, Edge & Firefox extensions).
 
-> **Open-source & copyable with credit:** You are free to copy, fork, modify, and self-host this project under the MIT License — just keep the original `LICENSE` and copyright notice intact. If you reuse or deploy Pannavic Web, a visible credit or link back to [**Himanvic / Pannavicweb**](https://github.com/himanvic/Pannavicweb) (`https://pannavicweb.pages.dev/`) is deeply appreciated:
->
-> ```text
-> Based on Pannavic Web by Himanvic (https://github.com/himanvic/Pannavicweb) — MIT License
-> ```
-
-Bundled open-source libraries (**QPDF WebAssembly**, **PDF.js**, **pdf-lib**, **Tesseract**, etc.) remain under their respective licenses — see [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
+- Website: [pannavicweb.pages.dev](https://pannavicweb.pages.dev)
+- License: See [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
