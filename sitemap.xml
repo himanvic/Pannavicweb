@@ -4,30 +4,18 @@
     <loc>https://pannavicweb.pages.dev/</loc>
   </url>
   <url>
-    <loc>https://pannavicweb.pages.dev/?tool=reader</loc>
+    <loc>https://pannavicweb.pages.dev/compress-pdf-to-200kb</loc>
   </url>
   <url>
-    <loc>https://pannavicweb.pages.dev/?tool=compress</loc>
+    <loc>https://pannavicweb.pages.dev/id-card-to-a4-pdf</loc>
   </url>
   <url>
-    <loc>https://pannavicweb.pages.dev/?tool=printsaver</loc>
+    <loc>https://pannavicweb.pages.dev/dark-slide-to-white-pdf</loc>
   </url>
   <url>
-    <loc>https://pannavicweb.pages.dev/?tool=convert</loc>
+    <loc>https://pannavicweb.pages.dev/security</loc>
   </url>
   <url>
-    <loc>https://pannavicweb.pages.dev/?tool=idcard</loc>
-  </url>
-  <url>
-    <loc>https://pannavicweb.pages.dev/?tool=redact</loc>
-  </url>
-  <url>
-    <loc>https://pannavicweb.pages.dev/?tool=organize</loc>
-  </url>
-  <url>
-    <loc>https://pannavicweb.pages.dev/?tool=compare</loc>
-  </url>
-  <url>
-    <loc>https://pannavicweb.pages.dev/?tool=integrity</loc>
+    <loc>https://pannavicweb.pages.dev/compatibility</loc>
   </url>
 </urlset>
