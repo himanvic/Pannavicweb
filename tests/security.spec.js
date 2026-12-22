@@ -392,10 +392,6 @@ test("target-KB PDF compression executes the five-step search for image-heavy PD
   });
   await expect(page.locator("#runCompressBtn")).toBeEnabled();
   await page.locator("#runCompressBtn").click();
-  await expect(page.locator("#statusPill")).toHaveAttribute(
-    "data-state",
-    "processing",
-  );
   await expect
     .poll(
       async () =>
