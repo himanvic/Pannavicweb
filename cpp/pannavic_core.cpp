@@ -3,6 +3,11 @@
 // Zero third-party dependencies, zero heap fragmentation, explicit memory zeroization.
 
 #include <stdint.h>
+#include "common/arena.hpp"
+#include "pdf/writer.hpp"
+#include "crypto/sha256.hpp"
+#include "crypto/aes256.hpp"
+#include "img/simd_ops.hpp"
 
 extern "C" {
 extern unsigned char __heap_base;
@@ -146,7 +151,15 @@ void md5_compute(const uint8_t* data, uint32_t len, uint8_t out[16]) {
 #define WASM_EXPORT extern "C" __attribute__((visibility("default")))
 
 WASM_EXPORT uint32_t wasm_abi_version() {
-  return 20261128u;
+  return 20261222u;
+}
+
+WASM_EXPORT uint32_t wasm_simd_enabled() {
+#if defined(__wasm_simd128__)
+  return 1u;
+#else
+  return 0u;
+#endif
 }
 
 WASM_EXPORT uint32_t wasm_alloc(uint32_t size) {
@@ -221,6 +234,12 @@ WASM_EXPORT uint32_t wasm_print_filter(uint32_t rgba_ptr, uint32_t pixel_count, 
       p[idx + 1u] = v;
       p[idx + 2u] = v;
       lum = v;
+    } else if (mode == 4u) {
+      uint8_t nr = 0, ng = 0, nb = 0;
+      lum = pv::invert_preserve_hue(r, g, b, nr, ng, nb);
+      p[idx] = nr;
+      p[idx + 1u] = ng;
+      p[idx + 2u] = nb;
     }
     ink_sum += (255u - lum);
   }
@@ -347,4 +366,53 @@ WASM_EXPORT int32_t wasm_find_zip_eocd(uint32_t data_ptr, uint32_t len) {
     }
   }
   return -1;
+}
+
+// Phase 1: Zero-dependency A4 PDF writer embedding 2 JPEGs verbatim (layout: 0=stacked, 1=side-by-side)
+WASM_EXPORT uint32_t wasm_idcard_to_pdf(
+    uint32_t front_ptr, uint32_t front_len, uint32_t front_w, uint32_t front_h,
+    uint32_t back_ptr, uint32_t back_len, uint32_t back_w, uint32_t back_h,
+    uint32_t layout, uint32_t out_ptr, uint32_t out_cap) {
+  const uint8_t* f = reinterpret_cast<const uint8_t*>(static_cast<uintptr_t>(front_ptr));
+  const uint8_t* b = reinterpret_cast<const uint8_t*>(static_cast<uintptr_t>(back_ptr));
+  uint8_t* out = reinterpret_cast<uint8_t*>(static_cast<uintptr_t>(out_ptr));
+  return pv::build_idcard_a4_pdf(f, front_len, front_w, front_h, b, back_len, back_w, back_h, layout, out, out_cap);
+}
+
+// Phase 2: Constant-time SHA-256 (32-byte digest)
+WASM_EXPORT void wasm_sha256(uint32_t in_ptr, uint32_t in_len, uint32_t out_ptr) {
+  if (!out_ptr) return;
+  const uint8_t* in = reinterpret_cast<const uint8_t*>(static_cast<uintptr_t>(in_ptr));
+  uint8_t* out = reinterpret_cast<uint8_t*>(static_cast<uintptr_t>(out_ptr));
+  pv::sha256_compute(in, in_len, out);
+}
+
+// Phase 2: Constant-time GF(2^8) AES-256-CBC Encrypt/Decrypt (PKCS#7 padded)
+WASM_EXPORT uint32_t wasm_aes256_cbc_encrypt(
+    uint32_t key_ptr, uint32_t iv_ptr, uint32_t data_ptr, uint32_t data_len, uint32_t out_ptr) {
+  if (!key_ptr || !iv_ptr || !out_ptr) return 0;
+  const uint8_t* key = reinterpret_cast<const uint8_t*>(static_cast<uintptr_t>(key_ptr));
+  const uint8_t* iv = reinterpret_cast<const uint8_t*>(static_cast<uintptr_t>(iv_ptr));
+  const uint8_t* data = reinterpret_cast<const uint8_t*>(static_cast<uintptr_t>(data_ptr));
+  uint8_t* out = reinterpret_cast<uint8_t*>(static_cast<uintptr_t>(out_ptr));
+  return pv::aes256_cbc_encrypt(key, iv, data, data_len, out);
+}
+
+WASM_EXPORT int32_t wasm_aes256_cbc_decrypt(
+    uint32_t key_ptr, uint32_t iv_ptr, uint32_t data_ptr, uint32_t data_len, uint32_t out_ptr) {
+  if (!key_ptr || !iv_ptr || !data_ptr || !out_ptr) return -1;
+  const uint8_t* key = reinterpret_cast<const uint8_t*>(static_cast<uintptr_t>(key_ptr));
+  const uint8_t* iv = reinterpret_cast<const uint8_t*>(static_cast<uintptr_t>(iv_ptr));
+  const uint8_t* data = reinterpret_cast<const uint8_t*>(static_cast<uintptr_t>(data_ptr));
+  uint8_t* out = reinterpret_cast<uint8_t*>(static_cast<uintptr_t>(out_ptr));
+  return pv::aes256_cbc_decrypt(key, iv, data, data_len, out);
+}
+
+// Phase 3: Sobel document/ID auto-crop bounds -> writes [x, y, w, h] int32[4]
+WASM_EXPORT void wasm_auto_crop_bounds(
+    uint32_t rgba_ptr, uint32_t w, uint32_t h, uint32_t edge_threshold, uint32_t out_rect_ptr) {
+  if (!out_rect_ptr) return;
+  const uint8_t* rgba = reinterpret_cast<const uint8_t*>(static_cast<uintptr_t>(rgba_ptr));
+  int32_t* out_rect = reinterpret_cast<int32_t*>(static_cast<uintptr_t>(out_rect_ptr));
+  pv::sobel_auto_crop_bounds(rgba, w, h, edge_threshold, out_rect);
 }

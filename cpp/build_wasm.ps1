@@ -3,40 +3,77 @@ $ErrorActionPreference = "Stop"
 $Root = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
 $Src = Join-Path $Root "cpp\pannavic_core.cpp"
 $OutDir = Join-Path $Root "wasm"
-$WasmOut = Join-Path $OutDir "pannavic_core.wasm"
+$WasmScalar = Join-Path $OutDir "pannavic_core.wasm"
+$WasmSimd = Join-Path $OutDir "pannavic_core_simd.wasm"
 $JsBridge = Join-Path $Root "vendor\pannavic_wasm.js"
 
 if (-not (Test-Path $OutDir)) { New-Item -ItemType Directory -Path $OutDir | Out-Null }
 
-# Compile freestanding C++20 -> WebAssembly binary with Clang + wasm-ld
+# 1. Baseline scalar WASM (100% compatible with every browser including iOS < 16.4)
 & clang++ `
   --target=wasm32 `
   -std=c++20 `
   -O3 `
   -nostdlib `
+  -fno-exceptions `
+  -fno-rtti `
   "-Wl,--no-entry" `
   "-Wl,--export-dynamic" `
   "-Wl,-z,stack-size=65536" `
   $Src `
-  -o $WasmOut
+  -o $WasmScalar
 
 if ($LASTEXITCODE -ne 0) {
-  throw "clang++ WASM compilation failed with exit code $LASTEXITCODE"
+  throw "clang++ scalar WASM compilation failed with exit code $LASTEXITCODE"
 }
 
-# Embed verified self-hosted WASM bytes in vendor/pannavic_wasm.js so instantiation succeeds even under connect-src 'none'
-$bytes = [System.IO.File]::ReadAllBytes($WasmOut)
-$b64 = [System.Convert]::ToBase64String($bytes)
+# 2. SIMD (-msimd128) WASM (auto-selected on Windows, macOS, Linux, Android, iOS 16.4+)
+& clang++ `
+  --target=wasm32 `
+  -std=c++20 `
+  -O3 `
+  -msimd128 `
+  -nostdlib `
+  -fno-exceptions `
+  -fno-rtti `
+  "-Wl,--no-entry" `
+  "-Wl,--export-dynamic" `
+  "-Wl,-z,stack-size=65536" `
+  $Src `
+  -o $WasmSimd
+
+if ($LASTEXITCODE -ne 0) {
+  throw "clang++ SIMD WASM compilation failed with exit code $LASTEXITCODE"
+}
+
+$scalarBytes = [System.IO.File]::ReadAllBytes($WasmScalar)
+$simdBytes = [System.IO.File]::ReadAllBytes($WasmSimd)
+$scalarB64 = [System.Convert]::ToBase64String($scalarBytes)
+$simdB64 = [System.Convert]::ToBase64String($simdBytes)
 
 $jsContent = @"
-// Auto-generated offline WebAssembly bridge from cpp/pannavic_core.cpp ($($bytes.Length) bytes)
+// Auto-generated offline WebAssembly bridge from cpp/pannavic_core.cpp
+// Scalar: $($scalarBytes.Length) bytes | SIMD (-msimd128): $($simdBytes.Length) bytes
 // Runs under strict connect-src 'none' CSP with zero network or fetch() calls.
-const PANNAVIC_WASM_B64 = "$b64";
+const PANNAVIC_WASM_SCALAR_B64 = "$scalarB64";
+const PANNAVIC_WASM_SIMD_B64 = "$simdB64";
+
+// Minimal valid WASM SIMD probe (v128.const) for instant feature detection
+const SIMD_PROBE = new Uint8Array([0,97,115,109,1,0,0,0,1,5,1,96,0,1,123,3,2,1,0,10,22,1,20,0,253,12,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,11]);
 
 let _instancePromise = null;
 
-export function decodeWasmBytes() {
-  const bin = atob(PANNAVIC_WASM_B64);
+export function supportsWasmSimd() {
+  try {
+    return typeof WebAssembly !== "undefined" && typeof WebAssembly.validate === "function" && WebAssembly.validate(SIMD_PROBE);
+  } catch {
+    return false;
+  }
+}
+
+export function decodeWasmBytes(preferSimd = true) {
+  const useSimd = preferSimd && supportsWasmSimd();
+  const bin = atob(useSimd ? PANNAVIC_WASM_SIMD_B64 : PANNAVIC_WASM_SCALAR_B64);
   const out = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
   return out;
@@ -45,12 +82,13 @@ export function decodeWasmBytes() {
 export async function getPannavicWasm() {
   if (_instancePromise) return _instancePromise;
   _instancePromise = (async () => {
-    const bytes = decodeWasmBytes();
+    const bytes = decodeWasmBytes(true);
     const { instance } = await WebAssembly.instantiate(bytes, {});
     const ex = instance.exports;
     return {
       ready: true,
       abi: ex.wasm_abi_version(),
+      simd: Boolean(ex.wasm_simd_enabled?.()),
       binaryBytes: bytes.length,
       mem: ex.memory,
       exports: ex,
@@ -92,6 +130,76 @@ export async function getPannavicWasm() {
         ex.wasm_redact_rect(buf.ptr, imgW >>> 0, imgH >>> 0, rx >>> 0, ry >>> 0, rw >>> 0, rh >>> 0);
         rgbaU8.set(new Uint8Array(ex.memory.buffer, buf.ptr, rgbaU8.length));
         ex.wasm_arena_reset(1);
+      },
+      autoCropBounds(rgbaU8, imgW, imgH, edgeThreshold = 140) {
+        ex.wasm_arena_reset(0);
+        const buf = this.allocU8(rgbaU8.length);
+        buf.view.set(rgbaU8);
+        const rectPtr = ex.wasm_alloc(16);
+        ex.wasm_auto_crop_bounds(buf.ptr, imgW >>> 0, imgH >>> 0, edgeThreshold >>> 0, rectPtr);
+        const rect = new Int32Array(ex.memory.buffer, rectPtr, 4);
+        const out = { x: rect[0], y: rect[1], w: rect[2], h: rect[3] };
+        ex.wasm_arena_reset(0);
+        return out;
+      },
+      idCardToPdf(frontJpgU8, backJpgU8, { frontW = 0, frontH = 0, backW = 0, backH = 0, layout = 0 } = {}) {
+        ex.wasm_arena_reset(0);
+        const fBuf = this.allocU8(frontJpgU8.length);
+        fBuf.view.set(frontJpgU8);
+        const bBuf = this.allocU8(backJpgU8.length);
+        bBuf.view.set(backJpgU8);
+        const outCap = frontJpgU8.length + backJpgU8.length + 4096;
+        const outPtr = ex.wasm_alloc(outCap);
+        const pdfLen = ex.wasm_idcard_to_pdf(
+          fBuf.ptr, frontJpgU8.length >>> 0, frontW >>> 0, frontH >>> 0,
+          bBuf.ptr, backJpgU8.length >>> 0, backW >>> 0, backH >>> 0,
+          layout >>> 0, outPtr, outCap >>> 0
+        );
+        if (!pdfLen) {
+          ex.wasm_arena_reset(0);
+          throw new Error("C++ PDF writer failed");
+        }
+        const out = new Uint8Array(ex.memory.buffer, outPtr, pdfLen).slice();
+        ex.wasm_arena_reset(0);
+        return out;
+      },
+      sha256(bytesU8) {
+        ex.wasm_arena_reset(1);
+        const inB = this.allocU8(Math.max(1, bytesU8.length));
+        if (bytesU8.length) inB.view.set(bytesU8);
+        const outPtr = ex.wasm_alloc(32);
+        ex.wasm_sha256(inB.ptr, bytesU8.length >>> 0, outPtr);
+        const res = new Uint8Array(ex.memory.buffer, outPtr, 32).slice();
+        ex.wasm_arena_reset(1);
+        return res;
+      },
+      aes256CbcEncrypt(keyU8, ivU8, dataU8) {
+        ex.wasm_arena_reset(1);
+        const kB = this.allocU8(32); kB.view.set(keyU8);
+        const iB = this.allocU8(16); iB.view.set(ivU8);
+        const dB = this.allocU8(Math.max(1, dataU8.length));
+        if (dataU8.length) dB.view.set(dataU8);
+        const outCap = (Math.floor(dataU8.length / 16) + 1) * 16;
+        const outPtr = ex.wasm_alloc(outCap);
+        const outLen = ex.wasm_aes256_cbc_encrypt(kB.ptr, iB.ptr, dB.ptr, dataU8.length >>> 0, outPtr);
+        const res = new Uint8Array(ex.memory.buffer, outPtr, outLen).slice();
+        ex.wasm_arena_reset(1);
+        return res;
+      },
+      aes256CbcDecrypt(keyU8, ivU8, ctU8) {
+        ex.wasm_arena_reset(1);
+        const kB = this.allocU8(32); kB.view.set(keyU8);
+        const iB = this.allocU8(16); iB.view.set(ivU8);
+        const cB = this.allocU8(ctU8.length); cB.view.set(ctU8);
+        const outPtr = ex.wasm_alloc(ctU8.length);
+        const plainLen = ex.wasm_aes256_cbc_decrypt(kB.ptr, iB.ptr, cB.ptr, ctU8.length >>> 0, outPtr);
+        if (plainLen < 0) {
+          ex.wasm_arena_reset(1);
+          throw new Error("AES-256 decryption failed (bad key or padding)");
+        }
+        const res = new Uint8Array(ex.memory.buffer, outPtr, plainLen).slice();
+        ex.wasm_arena_reset(1);
+        return res;
       },
       md5(bytesU8) {
         ex.wasm_arena_reset(1);
@@ -141,4 +249,5 @@ export async function getPannavicWasm() {
 "@
 
 [System.IO.File]::WriteAllText($JsBridge, $jsContent, [System.Text.UTF8Encoding]::new($false))
-Write-Host "Built $WasmOut ($($bytes.Length) bytes) + $JsBridge"
+Write-Host "Built scalar: $($scalarBytes.Length) bytes | SIMD: $($simdBytes.Length) bytes"
+Write-Host "Updated $JsBridge"
