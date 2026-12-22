@@ -6258,6 +6258,37 @@ async function compressSingleFileToTarget(fileRec, targetBytes, onProgress) {
 
   const srcDoc = await getSharedPdfDoc(fileRec);
   await ensurePdfLib();
+
+  // 1) Try lossless vector-preserving rebuild first (keeps text 100% razor-sharp)
+  try {
+    const losslessDoc = await PDFDocument.load(fileRec.bytes, { ignoreEncryption: true });
+    losslessDoc.setTitle("");
+    losslessDoc.setAuthor("");
+    losslessDoc.setSubject("");
+    losslessDoc.setKeywords([]);
+    losslessDoc.setCreator("Pannavic");
+    losslessDoc.setProducer("Pannavic");
+    const losslessBytes = await losslessDoc.save({ useObjectStreams: true });
+    if (losslessBytes.length <= targetBytes) {
+      return {
+        bytes: losslessBytes,
+        outputName: fileRec.name.replace(/\.pdf$/i, "") + "_compressed.pdf",
+        mime: "application/pdf",
+        keptOriginal: false,
+      };
+    }
+  } catch {
+    // Proceed to raster binary-search path if lossless load fails
+  }
+
+  // Warn clearly when target budget forces tight rasterization (< 25 KB/page)
+  const kbPerPage = targetBytes / 1024 / Math.max(1, srcDoc.numPages);
+  if (kbPerPage < 25) {
+    setStatus(
+      `Note: ~${Math.round(kbPerPage)} KB/page is very tight — rasterizing vector text may reduce sharpness.`,
+    );
+  }
+
   let bestPdf = null;
   let smallestPdf = null;
   const isLargeBudget = targetBytes >= 1536 * 1024;
