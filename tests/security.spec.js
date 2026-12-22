@@ -297,7 +297,40 @@ test("redaction output is raster-only and contains no extractable text", async (
   }
 });
 
-test("target-KB PDF compression executes the five-step search and meets its limit", async ({
+async function createImageHeavyPdf(page) {
+  await page.addScriptTag({ url: "/vendor/pdf-lib.min.js" });
+  const bytes = await page.evaluate(async () => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 900;
+    canvas.height = 1200;
+    const ctx = canvas.getContext("2d");
+    const imgData = ctx.createImageData(canvas.width, canvas.height);
+    // Deterministic high-entropy pattern so JPEG stays > 250 KB for lossless rebuild
+    let seed = 0x12345678;
+    for (let i = 0; i < imgData.data.length; i += 4) {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      imgData.data[i] = seed & 255;
+      imgData.data[i + 1] = (seed >>> 8) & 255;
+      imgData.data[i + 2] = (seed >>> 16) & 255;
+      imgData.data[i + 3] = 255;
+    }
+    ctx.putImageData(imgData, 0, 0);
+    const dataUrl = canvas.toDataURL("image/jpeg", 0.9);
+    const b64 = dataUrl.split(",")[1];
+    const bin = atob(b64);
+    const jpgBytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) jpgBytes[i] = bin.charCodeAt(i);
+
+    const doc = await PDFLib.PDFDocument.create();
+    const embedded = await doc.embedJpg(jpgBytes);
+    const pdfPage = doc.addPage([612, 792]);
+    pdfPage.drawImage(embedded, { x: 0, y: 0, width: 612, height: 792 });
+    return Array.from(await doc.save());
+  });
+  return Buffer.from(bytes);
+}
+
+test("target-KB PDF compression uses lossless vector rebuild when it fits under the limit", async ({
   page,
 }) => {
   const pageErrors = [];
@@ -314,6 +347,48 @@ test("target-KB PDF compression executes the five-step search and meets its limi
     name: "compress-me.pdf",
     mimeType: "application/pdf",
     buffer: await createMultiPagePdf(page, 10),
+  });
+  await expect(page.locator("#runCompressBtn")).toBeEnabled();
+  await page.locator("#runCompressBtn").click();
+  await expect
+    .poll(
+      async () =>
+        pageErrors.length > 0 || page.locator("#saveRenameModal").isVisible(),
+    )
+    .toBe(true);
+  expect(pageErrors).toEqual([]);
+  await expect(page.locator("#saveRenameModal")).toBeVisible();
+  await expect(page.locator("#statusPill")).toHaveAttribute(
+    "data-state",
+    "done",
+  );
+  const downloadPromise = page.waitForEvent("download");
+  await page.locator("#saveRenameConfirm").click();
+  const download = await downloadPromise;
+  const compressed = await fs.readFile(await download.path());
+  expect(compressed.length).toBeLessThanOrEqual(200 * 1024);
+  await expect(page.locator(".tool-result-file")).toContainText(
+    "Lossless vector rebuild",
+  );
+});
+
+test("target-KB PDF compression executes the five-step search for image-heavy PDFs", async ({
+  page,
+}) => {
+  const pageErrors = [];
+  page.on("pageerror", (error) =>
+    pageErrors.push(error.stack || error.message),
+  );
+  await page.goto("/");
+  await expect
+    .poll(() => pageErrors.length > 0 || page.locator(".nav-pill").count())
+    .toBeTruthy();
+  expect(pageErrors, pageErrors.join("\n")).toEqual([]);
+  await openTool(page, "compress");
+  await page.locator("#primaryFileInput").setInputFiles({
+    name: "heavy-scan.pdf",
+    mimeType: "application/pdf",
+    buffer: await createImageHeavyPdf(page),
   });
   await expect(page.locator("#runCompressBtn")).toBeEnabled();
   await page.locator("#runCompressBtn").click();

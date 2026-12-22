@@ -6286,6 +6286,7 @@ async function compressSingleFileToTarget(fileRec, targetBytes, onProgress) {
         outputName: fileRec.name.replace(/\.pdf$/i, "") + "_compressed.pdf",
         mime: "application/pdf",
         keptOriginal: false,
+        lossless: true,
       };
     }
   } catch {
@@ -6669,7 +6670,9 @@ async function renderCompress() {
         size: outputSize,
         originalSize: f.bytes.length,
         targetBytes,
-        details: `Target: ${formatTargetLabel(state.targetKb)} • 5 search steps`,
+        details: res.lossless
+          ? `Target: ${formatTargetLabel(state.targetKb)} • Lossless vector rebuild`
+          : `Target: ${formatTargetLabel(state.targetKb)} • 5 search steps`,
         backLabel: "Back to preview",
         onBack: renderCompress,
       });
