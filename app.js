@@ -1647,8 +1647,19 @@ async function canvasToBlobBytes(canvas, mime = "image/jpeg", quality = 0.88) {
 }
 
 async function computeSha256Hex(bytes) {
-  const digest = await crypto.subtle.digest("SHA-256", bytes);
-  return Array.from(new Uint8Array(digest))
+  let digestBytes = null;
+  if (wasmCore?.sha256 && bytes.length <= 16 * 1024 * 1024) {
+    try {
+      digestBytes = wasmCore.sha256(bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes));
+    } catch {
+      digestBytes = null;
+    }
+  }
+  if (!digestBytes) {
+    const digest = await crypto.subtle.digest("SHA-256", bytes);
+    digestBytes = new Uint8Array(digest);
+  }
+  return Array.from(digestBytes)
     .map((b) => b.toString(16).padStart(2, "0"))
     .join("");
 }
@@ -6876,19 +6887,41 @@ function renderIdCard() {
     .getElementById("exportIdA4Btn")
     ?.addEventListener("click", withStatusHandler(async () => {
       async function renderSlotJpeg(obj) {
+        let sx = 0, sy = 0, sw = obj.img.naturalWidth, sh = obj.img.naturalHeight;
+        if (wasmCore?.autoCropBounds && sw >= 32 && sh >= 32) {
+          try {
+            const probeW = Math.min(480, sw);
+            const probeH = Math.max(16, Math.round((sh * probeW) / sw));
+            const pc = document.createElement("canvas");
+            pc.width = probeW;
+            pc.height = probeH;
+            const pctx = pc.getContext("2d");
+            pctx.drawImage(obj.img, 0, 0, probeW, probeH);
+            const imgData = pctx.getImageData(0, 0, probeW, probeH);
+            const rect = wasmCore.autoCropBounds(imgData.data, probeW, probeH, 140);
+            freeCanvas(pc);
+            if (rect.w > probeW * 0.25 && rect.h > probeH * 0.25 && (rect.w < probeW * 0.94 || rect.h < probeH * 0.94)) {
+              sx = Math.round((rect.x / probeW) * sw);
+              sy = Math.round((rect.y / probeH) * sh);
+              sw = Math.round((rect.w / probeW) * sw);
+              sh = Math.round((rect.h / probeH) * sh);
+            }
+          } catch {
+            // Keep full image bounds on any unexpected probe error
+          }
+        }
         const c = document.createElement("canvas");
         c.width = 1140;
         c.height = 720;
         const ctx = c.getContext("2d");
         ctx.fillStyle = "#ffffff";
         ctx.fillRect(0, 0, c.width, c.height);
-        const scale = Math.min(
-          c.width / obj.img.naturalWidth,
-          c.height / obj.img.naturalHeight,
-        );
-        const dw = obj.img.naturalWidth * scale;
-        const dh = obj.img.naturalHeight * scale;
-        ctx.drawImage(obj.img, (c.width - dw) / 2, (c.height - dh) / 2, dw, dh);
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = "high";
+        const scale = Math.min(c.width / sw, c.height / sh);
+        const dw = sw * scale;
+        const dh = sh * scale;
+        ctx.drawImage(obj.img, sx, sy, sw, sh, (c.width - dw) / 2, (c.height - dh) / 2, dw, dh);
         const jpg = await canvasToBlobBytes(c, "image/jpeg", 0.9);
         freeCanvas(c);
         return jpg;

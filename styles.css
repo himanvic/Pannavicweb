@@ -4948,3 +4948,39 @@ body {
     transform: none !important;
   }
 }
+
+/* Uncrowded Mobile Browser Layout (phones <= 720px) */
+@media (max-width: 720px) {
+  .topbar {
+    padding: 8px 12px;
+    gap: 8px;
+  }
+  .brand-logo {
+    width: 32px;
+    height: 32px;
+  }
+  .hub-view {
+    padding: 14px 12px 28px;
+  }
+  .hub-grid {
+    grid-template-columns: 1fr !important;
+    gap: 10px;
+  }
+  .hub-card {
+    padding: 14px;
+    border-radius: 14px;
+  }
+  .studio-view {
+    padding: 10px 10px 24px;
+  }
+  .pv-kbd-only {
+    display: none !important;
+  }
+}
+
+/* Hide keyboard-only hints on touch devices without a fine pointer */
+@media (pointer: coarse) {
+  .pv-kbd-only {
+    display: none !important;
+  }
+}
