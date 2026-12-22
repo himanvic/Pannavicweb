@@ -6214,7 +6214,10 @@ async function compressSingleFileToTarget(fileRec, targetBytes, onProgress) {
       const c = document.createElement("canvas");
       c.width = Math.max(200, Math.round(sw * sc));
       c.height = Math.max(120, Math.round(sh * sc));
-      c.getContext("2d").drawImage(img, sx, sy, sw, sh, 0, 0, c.width, c.height);
+      const ctx = c.getContext("2d");
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = "high";
+      ctx.drawImage(img, sx, sy, sw, sh, 0, 0, c.width, c.height);
       const highOut = await canvasToBlobBytes(c, "image/jpeg", 0.98);
       if (!smallest || highOut.length < smallest.length) smallest = highOut;
       if (highOut.length <= targetBytes) {
@@ -6258,13 +6261,14 @@ async function compressSingleFileToTarget(fileRec, targetBytes, onProgress) {
   let bestPdf = null;
   let smallestPdf = null;
   const isLargeBudget = targetBytes >= 1536 * 1024;
-  let scaleLow = isLargeBudget ? 0.8 : 0.45;
-  let scaleHigh = isLargeBudget ? (state.lowRam ? 1.3 : 1.65) : (state.lowRam ? 1.0 : 1.3);
-  let qualityLow = isLargeBudget ? 0.55 : 0.2;
+  let scaleLow = isLargeBudget ? 1.0 : 0.65;
+  let scaleHigh = isLargeBudget ? (state.lowRam ? 1.8 : 2.2) : (state.lowRam ? 1.4 : 1.85);
+  let qualityLow = isLargeBudget ? 0.62 : 0.32;
   let qualityHigh = 0.96;
 
   for (let step = 1; step <= 5; step++) {
-    const scale = (scaleLow + scaleHigh) / 2;
+    // Keep resolution sharper on the first attempt before stepping down
+    const scale = step === 1 ? (scaleLow + scaleHigh * 2) / 3 : (scaleLow + scaleHigh) / 2;
     const quality = (qualityLow + qualityHigh) / 2;
     const jpegBuffers = [];
     let saved = null;
