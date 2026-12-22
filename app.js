@@ -1679,7 +1679,7 @@ function applyCanvasPrintFilter(ctx, width, height, mode) {
   const imgData = ctx.getImageData(0, 0, width, height);
   const d = imgData.data;
   const modeCode =
-    mode === "invert" ? 1 : mode === "eco" ? 2 : mode === "threshold" ? 3 : 0;
+    mode === "invert" ? 4 : mode === "eco" ? 2 : mode === "threshold" ? 3 : 0;
 
   if (wasmCore && modeCode > 0) {
     try {
@@ -6840,15 +6840,7 @@ function renderIdCard() {
   document
     .getElementById("exportIdA4Btn")
     ?.addEventListener("click", withStatusHandler(async () => {
-      await ensurePdfLib();
-      const outDoc = await PDFDocument.create();
-      const page = outDoc.addPage([595, 842]);
-      const cardW = 285,
-        cardH = 180;
-      const centerX = (595 - cardW) / 2;
-
-      async function drawSlot(obj, yPos) {
-        if (!obj) return;
+      async function renderSlotJpeg(obj) {
         const c = document.createElement("canvas");
         c.width = 1140;
         c.height = 720;
@@ -6864,6 +6856,41 @@ function renderIdCard() {
         ctx.drawImage(obj.img, (c.width - dw) / 2, (c.height - dh) / 2, dw, dh);
         const jpg = await canvasToBlobBytes(c, "image/jpeg", 0.9);
         freeCanvas(c);
+        return jpg;
+      }
+
+      // Fast C++20 WASM zero-metadata A4 PDF writer path (with automatic pdf-lib fallback)
+      if (state.idFront && state.idBack && wasmCore?.idCardToPdf) {
+        try {
+          const [frontJpg, backJpg] = await Promise.all([
+            renderSlotJpeg(state.idFront),
+            renderSlotJpeg(state.idBack),
+          ]);
+          const cppPdf = wasmCore.idCardToPdf(frontJpg, backJpg, {
+            frontW: 1140,
+            frontH: 720,
+            backW: 1140,
+            backH: 720,
+            layout: 0,
+          });
+          triggerDownload(cppPdf, "pannavic_id_card_A4.pdf");
+          setStatus("Downloaded A4 2-Side ID Card PDF (C++ WASM).");
+          return;
+        } catch {
+          // Automatic Shadow-Mode fallback to pdf-lib below
+        }
+      }
+
+      await ensurePdfLib();
+      const outDoc = await PDFDocument.create();
+      const page = outDoc.addPage([595, 842]);
+      const cardW = 285,
+        cardH = 180;
+      const centerX = (595 - cardW) / 2;
+
+      async function drawSlot(obj, yPos) {
+        if (!obj) return;
+        const jpg = await renderSlotJpeg(obj);
         const emb = await outDoc.embedJpg(jpg);
         page.drawImage(emb, {
           x: centerX,
